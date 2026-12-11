@@ -33,9 +33,18 @@ import type {
   MoveClassification,
   NormalizedGame,
   ParsedGame,
+  TacticalTheme,
 } from '@/lib/chess/types';
 import { getStockfishClient } from '@/lib/engine/stockfishClient';
+import {
+  buildAnalyzedGameRecord,
+  clearHistoryStore,
+  loadHistoryStore,
+  upsertAnalyzedGameRecord,
+  type AnalyzedGameRecord,
+} from '@/lib/insights/historyStore';
 import { CoachPanel } from '@/components/coach/CoachPanel';
+import { RaioXDashboard } from '@/components/insights/RaioXDashboard';
 import { OpeningExplorer } from '@/components/openings/OpeningExplorer';
 import { PuzzleTrainer } from '@/components/puzzles/PuzzleTrainer';
 import { AccuracySummary } from './AccuracySummary';
@@ -116,20 +125,28 @@ export function ReviewWorkspace() {
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [isAutoPlaying, setIsAutoPlaying] = useState(false);
 
-  useEffect(() => {
-    const id = window.setTimeout(() => {
-      setBoardTheme(loadBoardTheme());
-      setSoundEnabled(loadSoundEnabled());
-    }, 0);
-    return () => window.clearTimeout(id);
-  }, []);
-
   const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>('review');
+  const [historyRecords, setHistoryRecords] = useState<AnalyzedGameRecord[]>(
+    []
+  );
+  const [puzzleThemeTarget, setPuzzleThemeTarget] = useState<{
+    theme?: TacticalTheme;
+    key: number;
+  } | null>(null);
   const [openingStudyTarget, setOpeningStudyTarget] = useState<{
     openingName?: string;
     eco?: string;
     key: number;
   } | null>(null);
+
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      setBoardTheme(loadBoardTheme());
+      setSoundEnabled(loadSoundEnabled());
+      setHistoryRecords(loadHistoryStore());
+    }, 0);
+    return () => window.clearTimeout(id);
+  }, []);
 
   const abortRef = useRef<AbortController | null>(null);
 
@@ -339,6 +356,13 @@ export function ReviewWorkspace() {
       });
       if (!controller.signal.aborted) {
         setAnalysis(result);
+        const record = buildAnalyzedGameRecord({
+          game: selectedGame,
+          parsedGame,
+          analysis: result,
+          playerSide: orientation,
+        });
+        setHistoryRecords(upsertAnalyzedGameRecord(record));
       }
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
@@ -560,13 +584,38 @@ export function ReviewWorkspace() {
     ? CLASSIFICATION_LABEL[currentAnalyzedMove.classification]
     : null;
 
+  const currentGameThemeSet = useMemo(() => {
+    const set = new Set<TacticalTheme>();
+    if (!analysis) return set;
+    for (const m of analysis.moves) {
+      if (m.color !== orientation) continue;
+      if (
+        m.classification !== 'blunder' &&
+        m.classification !== 'mistake' &&
+        m.classification !== 'inaccuracy'
+      ) {
+        continue;
+      }
+      for (const t of m.themes) {
+        set.add(t);
+      }
+    }
+    return set;
+  }, [analysis, orientation]);
+
   return (
     <div className="flex min-h-screen flex-col bg-[#09090b] text-zinc-100 lg:h-screen lg:overflow-hidden">
       <TopHeader
         sidebarOpen={sidebarOpen}
         onToggleSidebar={() => setSidebarOpen((prev) => !prev)}
         workspaceMode={workspaceMode}
-        onWorkspaceModeChange={setWorkspaceMode}
+        onWorkspaceModeChange={(mode) => {
+          setIsAutoPlaying(false);
+          if (mode === 'puzzles') {
+            setPuzzleThemeTarget(null);
+          }
+          setWorkspaceMode(mode);
+        }}
         hasAnalysis={Boolean(analysis)}
         puzzleCount={puzzleCount}
         depth={depth}
@@ -591,7 +640,9 @@ export function ReviewWorkspace() {
       />
 
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row lg:overflow-hidden">
-        {sidebarOpen && workspaceMode !== 'openings' && (
+        {sidebarOpen &&
+          workspaceMode !== 'openings' &&
+          workspaceMode !== 'raiox' && (
           <GamesSidebar
             activeTab={activeTab}
             onTabChange={(tab) => {
@@ -621,14 +672,37 @@ export function ReviewWorkspace() {
             soundEnabled={soundEnabled}
             initialSelection={openingStudyTarget}
           />
+        ) : workspaceMode === 'raiox' ? (
+          <RaioXDashboard
+            records={historyRecords}
+            hasCurrentAnalysis={Boolean(analysis)}
+            currentGameThemeSet={currentGameThemeSet}
+            onClearHistory={() => setHistoryRecords(clearHistoryStore())}
+            onGoToReview={() => setWorkspaceMode('review')}
+            onStudyOpening={(openingName, eco) => {
+              setOpeningStudyTarget({
+                openingName,
+                eco,
+                key: Date.now(),
+              });
+              setWorkspaceMode('openings');
+            }}
+            onTrainTheme={(theme) => {
+              if (!analysis) return;
+              setPuzzleThemeTarget({ theme, key: Date.now() });
+              setWorkspaceMode('puzzles');
+            }}
+          />
         ) : workspaceMode === 'puzzles' && analysis ? (
           <div className="flex min-h-0 min-w-0 flex-1 overflow-y-auto lg:overflow-hidden">
             <PuzzleTrainer
+              key={`${parsedGame.id}:${puzzleThemeTarget?.key ?? 0}`}
               analysis={analysis}
               parsedGame={parsedGame}
               playerSide={orientation}
               boardTheme={boardTheme}
               soundEnabled={soundEnabled}
+              initialThemeFilter={puzzleThemeTarget?.theme ?? null}
               onPlayerSideChange={setOrientation}
               onBackToReview={(ply) => {
                 setWorkspaceMode('review');

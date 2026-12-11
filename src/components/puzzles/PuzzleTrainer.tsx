@@ -49,6 +49,7 @@ interface PuzzleTrainerProps {
   playerSide: ColorSide;
   boardTheme: BoardThemeId;
   soundEnabled: boolean;
+  initialThemeFilter?: TacticalTheme | null;
   onPlayerSideChange: (side: ColorSide) => void;
   onBackToReview: (ply?: number) => void;
 }
@@ -67,6 +68,7 @@ export function PuzzleTrainer({
   playerSide,
   boardTheme,
   soundEnabled,
+  initialThemeFilter,
   onPlayerSideChange,
   onBackToReview,
 }: PuzzleTrainerProps) {
@@ -77,7 +79,9 @@ export function PuzzleTrainer({
   const [feedback, setFeedback] = useState<string | null>(null);
   const [solvedMoveSan, setSolvedMoveSan] = useState<string | null>(null);
   const [displayFen, setDisplayFen] = useState<string | null>(null);
-  const [selectedTheme, setSelectedTheme] = useState<TacticalTheme | 'all'>('all');
+  const [selectedTheme, setSelectedTheme] = useState<TacticalTheme | 'all'>(
+    () => initialThemeFilter ?? 'all'
+  );
   const [showThemeHint, setShowThemeHint] = useState(false);
 
   const checkAbortRef = useRef<AbortController | null>(null);

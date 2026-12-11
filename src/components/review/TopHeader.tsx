@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Activity,
+  BarChart3,
   BookOpen,
   ChevronDown,
   PanelLeft,
@@ -30,7 +31,7 @@ const THEME_OPTIONS: Array<{
 
 const DEPTH_OPTIONS = [10, 12, 14] as const;
 
-export type WorkspaceMode = 'review' | 'puzzles' | 'openings';
+export type WorkspaceMode = 'review' | 'puzzles' | 'openings' | 'raiox';
 
 interface TopHeaderProps {
   sidebarOpen: boolean;
@@ -178,6 +179,20 @@ export function TopHeader({
           >
             <BookOpen className="h-3.5 w-3.5" />
             <span>Aberturas</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onWorkspaceModeChange('raiox')}
+            className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium transition ${
+              workspaceMode === 'raiox'
+                ? 'bg-emerald-500/15 text-emerald-300 ring-1 ring-inset ring-emerald-500/30'
+                : 'text-zinc-400 hover:text-zinc-200'
+            }`}
+          >
+            <BarChart3 className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Meu Raio-X</span>
+            <span className="sm:hidden">Raio-X</span>
           </button>
         </nav>
       </div>
