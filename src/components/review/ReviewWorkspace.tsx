@@ -28,6 +28,7 @@ import type {
   ParsedGame,
 } from '@/lib/chess/types';
 import { getStockfishClient } from '@/lib/engine/stockfishClient';
+import { PuzzleTrainer } from '@/components/puzzles/PuzzleTrainer';
 import { EvalGraph } from './EvalGraph';
 import { ImportBar, type ImportTab } from './ImportBar';
 import { MoveList } from './MoveList';
@@ -419,7 +420,21 @@ export function ReviewWorkspace() {
         puzzleCount={puzzleCount}
       />
 
-      <main className="mx-auto grid w-full max-w-[1440px] flex-1 grid-cols-1 lg:grid-cols-[minmax(0,1fr)_420px]">
+      {workspaceMode === 'puzzles' && analysis ? (
+        <PuzzleTrainer
+          analysis={analysis}
+          parsedGame={parsedGame}
+          playerSide={orientation}
+          onPlayerSideChange={setOrientation}
+          onBackToReview={(ply) => {
+            setWorkspaceMode('review');
+            if (typeof ply === 'number') {
+              selectPly(ply);
+            }
+          }}
+        />
+      ) : (
+        <main className="mx-auto grid w-full max-w-[1440px] flex-1 grid-cols-1 lg:grid-cols-[minmax(0,1fr)_420px]">
         {/* Left: Board + Eval Bar */}
         <section className="flex flex-col items-center justify-center border-b border-zinc-800 px-4 py-4 lg:border-b-0 lg:border-r lg:px-6 lg:py-6">
           <div className="flex w-full max-w-[600px] flex-col gap-2.5">
@@ -700,6 +715,7 @@ export function ReviewWorkspace() {
           />
         </aside>
       </main>
+      )}
     </div>
   );
 }
