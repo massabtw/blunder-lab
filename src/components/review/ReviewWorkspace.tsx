@@ -21,7 +21,7 @@ import {
   type SquareHighlightKind,
 } from '@/components/board/ChessBoard';
 import { EvalBar } from '@/components/board/EvalBar';
-import { formatEvalScore } from '@/lib/chess/accuracy';
+import { formatEvalScore, shouldShowBestStar } from '@/lib/chess/accuracy';
 import { computeMaterialSummary } from '@/lib/chess/material';
 import { parsePgnGame, parseUciMove } from '@/lib/chess/pgn';
 import { SAMPLE_GAMES } from '@/lib/chess/sampleGames';
@@ -425,9 +425,16 @@ export function ReviewWorkspace() {
   const moveBadge = useMemo(() => {
     if (isOverlayPreview || !currentAnalyzedMove) return null;
     if (currentAnalyzedMove.classification === 'good') return null;
+    if (
+      currentAnalyzedMove.classification === 'best' &&
+      !shouldShowBestStar(currentAnalyzedMove)
+    ) {
+      return null;
+    }
     return {
       square: currentAnalyzedMove.to,
       classification: currentAnalyzedMove.classification,
+      isForced: currentAnalyzedMove.isForced,
     };
   }, [isOverlayPreview, currentAnalyzedMove]);
 

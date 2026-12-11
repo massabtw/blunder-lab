@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef } from 'react';
+import { shouldShowBestStar } from '@/lib/chess/accuracy';
 import type {
   AnalyzedMove,
   MoveClassification,
@@ -64,7 +65,15 @@ export function MoveList({
   const renderMoveButton = (move: ParsedMove) => {
     const isActive = currentPly === move.ply;
     const analyzed = analyzedByPly.get(move.ply);
-    const badge = analyzed ? BADGE_MAP[analyzed.classification] : null;
+    const effectiveClassification =
+      analyzed &&
+      analyzed.classification === 'best' &&
+      !shouldShowBestStar(analyzed)
+        ? 'good'
+        : analyzed?.classification;
+    const badge = effectiveClassification
+      ? BADGE_MAP[effectiveClassification]
+      : null;
 
     return (
       <button

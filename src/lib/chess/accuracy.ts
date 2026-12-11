@@ -95,15 +95,56 @@ export function formatEvalScore(
   return `${pawns > 0 ? '+' : ''}${pawns.toFixed(1)}`;
 }
 
+export interface ClassifyMoveOptions {
+  isForced?: boolean;
+  winProbBefore?: number;
+  cpLoss?: number;
+  delayedOrLostMate?: boolean;
+}
+
 export function classifyMove(
   winDrop: number,
-  isBestMove: boolean
+  isBestMove: boolean,
+  options?: ClassifyMoveOptions
 ): MoveClassification {
-  if (isBestMove || winDrop <= 1.5) return 'best';
-  if (winDrop <= 5) return 'good';
-  if (winDrop <= 10) return 'inaccuracy';
-  if (winDrop <= 20) return 'mistake';
-  return 'blunder';
+  if (options?.isForced) return 'good';
+
+  const wpBefore = options?.winProbBefore ?? 50;
+  const cpLoss = options?.cpLoss ?? 0;
+  const isDecided = wpBefore < 3 || wpBefore > 97;
+
+  if (isBestMove) return 'best';
+  if (!isDecided && winDrop < 1.5 && cpLoss <= 15) return 'best';
+
+  if (winDrop > 20) return 'blunder';
+  if (winDrop > 10) return 'mistake';
+  if (winDrop > 5) return 'inaccuracy';
+
+  if (isDecided) {
+    if (options?.delayedOrLostMate || cpLoss >= 400) return 'mistake';
+    if (cpLoss >= 250) return 'inaccuracy';
+  }
+
+  return 'good';
+}
+
+export function isDeadPositionMove(
+  move: Pick<AnalyzedMove, 'winProbBefore' | 'isCheckmate' | 'evalBefore'>
+): boolean {
+  const isDecided = move.winProbBefore < 3 || move.winProbBefore > 97;
+  return isDecided && !move.isCheckmate && move.evalBefore.mate === null;
+}
+
+export function shouldShowBestStar(
+  move: Pick<
+    AnalyzedMove,
+    'classification' | 'isForced' | 'winProbBefore' | 'isCheckmate' | 'evalBefore'
+  >
+): boolean {
+  if (move.classification !== 'best') return false;
+  if (move.isForced) return false;
+  if (isDeadPositionMove(move)) return false;
+  return true;
 }
 
 export function moveAccuracy(
@@ -191,7 +232,15 @@ function summarizeSide(
   if (sideEntries.length === 0) return summary;
 
   for (const { move } of sideEntries) {
-    summary[move.classification] += 1;
+    if (move.classification === 'best') {
+      if (shouldShowBestStar(move)) {
+        summary.best += 1;
+      } else {
+        summary.good += 1;
+      }
+    } else {
+      summary[move.classification] += 1;
+    }
   }
 
   const nonForced = sideEntries.filter(({ move }) => !move.isForced);
@@ -265,7 +314,26 @@ export function buildGameAnalysis(
     const isBestMove =
       move.uci.toLowerCase() === evalBefore.bestMoveUci.toLowerCase();
 
-    const classification = classifyMove(winDrop, isBestMove);
+    const hadWinningMateBefore =
+      evalBefore.mate !== null &&
+      ((move.color === 'w' && evalBefore.mate > 0) ||
+        (move.color === 'b' && evalBefore.mate < 0));
+    const hasWinningMateAfter =
+      evalAfter.mate !== null &&
+      ((move.color === 'w' && evalAfter.mate > 0) ||
+        (move.color === 'b' && evalAfter.mate < 0));
+    const delayedOrLostMate =
+      hadWinningMateBefore &&
+      !move.isCheckmate &&
+      (!hasWinningMateAfter ||
+        Math.abs(evalAfter.mate ?? 0) >= Math.abs(evalBefore.mate ?? 0));
+
+    const classification = classifyMove(winDrop, isBestMove, {
+      isForced,
+      winProbBefore,
+      cpLoss,
+      delayedOrLostMate,
+    });
     const accuracy = Number(
       moveAccuracy(winDrop, {
         winProbBefore,

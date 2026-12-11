@@ -25,7 +25,11 @@ export interface ChessBoardProps {
   theme?: BoardThemeId;
   interactive?: boolean;
   lastMove?: { from: string; to: string } | null;
-  moveBadge?: { square: string; classification: MoveClassification } | null;
+  moveBadge?: {
+    square: string;
+    classification: MoveClassification;
+    isForced?: boolean;
+  } | null;
   arrows?: BoardArrow[];
   highlightedSquares?: Record<string, SquareHighlightKind>;
   onMove?: (move: {
@@ -340,7 +344,8 @@ export function ChessBoard({
           const badgeData =
             moveBadge &&
             moveBadge.square === square &&
-            moveBadge.classification !== 'good'
+            moveBadge.classification !== 'good' &&
+            !(moveBadge.classification === 'best' && moveBadge.isForced)
               ? MOVE_BADGE_STYLES[moveBadge.classification]
               : null;
 
