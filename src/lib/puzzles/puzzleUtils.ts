@@ -54,6 +54,8 @@ export function extractPuzzles(
       pvUci: move.evalBefore.pvUci,
       pvSan: move.evalBefore.pvSan,
       classification: move.classification,
+      phase: move.phase,
+      themes: move.themes,
       winDrop: move.winDrop,
       evalBefore: move.evalBefore,
       evalAfter: move.evalAfter,

@@ -5,7 +5,7 @@ import type {
   NormalizedGame,
   ParsedGame,
   ParsedMove,
-} from './types';
+} from './types.ts';
 
 function parseOptionalInt(value: string | undefined): number | undefined {
   if (!value) return undefined;

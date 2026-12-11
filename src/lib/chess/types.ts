@@ -78,6 +78,30 @@ export type MoveClassification =
   | 'mistake'
   | 'blunder';
 
+export type GamePhase = 'opening' | 'middlegame' | 'endgame';
+
+export type TacticalTheme =
+  | 'Peça pendurada'
+  | 'Garfo'
+  | 'Cravada / Raio-X'
+  | 'Mate perdido'
+  | 'Ameaça de mate ignorada'
+  | 'Rei exposto'
+  | 'Erro de abertura'
+  | 'Troca desfavorável'
+  | 'Final impreciso';
+
+export interface PhaseAccuracySummary {
+  opening: number | null;
+  middlegame: number | null;
+  endgame: number | null;
+  counts: {
+    opening: number;
+    middlegame: number;
+    endgame: number;
+  };
+}
+
 export interface AnalyzedMove extends ParsedMove {
   evalBefore: EngineEval;
   evalAfter: EngineEval;
@@ -86,6 +110,9 @@ export interface AnalyzedMove extends ParsedMove {
   winDrop: number;
   cpLoss: number;
   isForced: boolean;
+  phase: GamePhase;
+  themes: TacticalTheme[];
+  isBookDeviation?: boolean;
   accuracy: number;
   classification: MoveClassification;
 }
@@ -98,6 +125,7 @@ export interface SideSummary {
   mistake: number;
   blunder: number;
   totalMoves: number;
+  phaseAccuracy: PhaseAccuracySummary;
 }
 
 export interface GameAnalysis {
@@ -107,6 +135,11 @@ export interface GameAnalysis {
   positions: EngineEval[];
   whiteSummary: SideSummary;
   blackSummary: SideSummary;
+  bookDeviationPly: number | null;
+  phaseRanges: {
+    middlegameStartPly: number | null;
+    endgameStartPly: number | null;
+  };
 }
 
 export interface PuzzleItem {
@@ -128,6 +161,8 @@ export interface PuzzleItem {
   pvUci: string[];
   pvSan: string[];
   classification: 'mistake' | 'blunder';
+  phase: GamePhase;
+  themes: TacticalTheme[];
   winDrop: number;
   evalBefore: EngineEval;
   evalAfter: EngineEval;

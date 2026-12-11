@@ -1,13 +1,20 @@
 import { Chess } from 'chess.js';
+import {
+  classifyTacticalThemes,
+  detectBookDeviation,
+  segmentGamePhases,
+} from './themes.ts';
 import type {
   AnalyzedMove,
   ColorSide,
   EngineEval,
   GameAnalysis,
+  GamePhase,
   MoveClassification,
   ParsedGame,
+  PhaseAccuracySummary,
   SideSummary,
-} from './types';
+} from './types.ts';
 
 const WIN_PROB_K = 0.00368208;
 
@@ -210,41 +217,12 @@ function computeVolatilityWeights(
   return weights;
 }
 
-function summarizeSide(
-  moves: AnalyzedMove[],
-  weights: number[],
-  side: ColorSide
-): SideSummary {
-  const sideEntries = moves
-    .map((m, idx) => ({ move: m, weight: weights[idx] ?? 1 }))
-    .filter(({ move }) => move.color === side);
-
-  const summary: SideSummary = {
-    accuracy: 100,
-    best: 0,
-    good: 0,
-    inaccuracy: 0,
-    mistake: 0,
-    blunder: 0,
-    totalMoves: sideEntries.length,
-  };
-
-  if (sideEntries.length === 0) return summary;
-
-  for (const { move } of sideEntries) {
-    if (move.classification === 'best') {
-      if (shouldShowBestStar(move)) {
-        summary.best += 1;
-      } else {
-        summary.good += 1;
-      }
-    } else {
-      summary[move.classification] += 1;
-    }
-  }
-
-  const nonForced = sideEntries.filter(({ move }) => !move.isForced);
-  const pool = nonForced.length > 0 ? nonForced : sideEntries;
+function computeGroupAccuracy(
+  entries: Array<{ move: AnalyzedMove; weight: number }>
+): number | null {
+  if (entries.length === 0) return null;
+  const nonForced = entries.filter(({ move }) => !move.isForced);
+  const pool = nonForced.length > 0 ? nonForced : entries;
 
   let weightedAccSum = 0;
   let weightSum = 0;
@@ -252,8 +230,7 @@ function summarizeSide(
     weightedAccSum += move.accuracy * weight;
     weightSum += weight;
   }
-  const weightedMean =
-    weightSum > 0 ? weightedAccSum / weightSum : 100;
+  const weightedMean = weightSum > 0 ? weightedAccSum / weightSum : 100;
 
   const harmonicPool = pool.filter(({ move }) => {
     const isUnchangedGarbageTime =
@@ -273,7 +250,74 @@ function summarizeSide(
     reciprocalSum > 0 ? finalHarmonicPool.length / reciprocalSum : weightedMean;
 
   const combined = clamp((weightedMean + harmonicMean) / 2, 0, 100);
-  summary.accuracy = Number(combined.toFixed(1));
+  return Number(combined.toFixed(1));
+}
+
+function summarizePhaseAccuracy(
+  sideEntries: Array<{ move: AnalyzedMove; weight: number }>
+): PhaseAccuracySummary {
+  const byPhase = (phase: GamePhase) =>
+    sideEntries.filter(({ move }) => move.phase === phase);
+
+  const openingEntries = byPhase('opening');
+  const middleEntries = byPhase('middlegame');
+  const endEntries = byPhase('endgame');
+
+  return {
+    opening: computeGroupAccuracy(openingEntries),
+    middlegame: computeGroupAccuracy(middleEntries),
+    endgame: computeGroupAccuracy(endEntries),
+    counts: {
+      opening: openingEntries.length,
+      middlegame: middleEntries.length,
+      endgame: endEntries.length,
+    },
+  };
+}
+
+function summarizeSide(
+  moves: AnalyzedMove[],
+  weights: number[],
+  side: ColorSide
+): SideSummary {
+  const sideEntries = moves
+    .map((m, idx) => ({ move: m, weight: weights[idx] ?? 1 }))
+    .filter(({ move }) => move.color === side);
+
+  const emptyPhases: PhaseAccuracySummary = {
+    opening: null,
+    middlegame: null,
+    endgame: null,
+    counts: { opening: 0, middlegame: 0, endgame: 0 },
+  };
+
+  const summary: SideSummary = {
+    accuracy: 100,
+    best: 0,
+    good: 0,
+    inaccuracy: 0,
+    mistake: 0,
+    blunder: 0,
+    totalMoves: sideEntries.length,
+    phaseAccuracy: emptyPhases,
+  };
+
+  if (sideEntries.length === 0) return summary;
+
+  for (const { move } of sideEntries) {
+    if (move.classification === 'best') {
+      if (shouldShowBestStar(move)) {
+        summary.best += 1;
+      } else {
+        summary.good += 1;
+      }
+    } else {
+      summary[move.classification] += 1;
+    }
+  }
+
+  summary.accuracy = computeGroupAccuracy(sideEntries) ?? 100;
+  summary.phaseAccuracy = summarizePhaseAccuracy(sideEntries);
   return summary;
 }
 
@@ -294,6 +338,9 @@ export function buildGameAnalysis(
   }
 
   const weights = computeVolatilityWeights(positions, parsed.moves.length);
+  const { phases, middlegameStartPly, endgameStartPly } = segmentGamePhases(
+    parsed.moves
+  );
 
   const analyzedMoves: AnalyzedMove[] = parsed.moves.map((move, index) => {
     const evalBefore = positions[index];
@@ -342,6 +389,16 @@ export function buildGameAnalysis(
       }).toFixed(1)
     );
 
+    const phase = phases[index] ?? 'middlegame';
+    const themes = classifyTacticalThemes({
+      move,
+      evalBefore,
+      evalAfter,
+      phase,
+      classification,
+      cpLoss: Math.round(cpLoss),
+    });
+
     return {
       ...move,
       evalBefore,
@@ -351,10 +408,20 @@ export function buildGameAnalysis(
       winDrop: Number(winDrop.toFixed(1)),
       cpLoss: Math.round(cpLoss),
       isForced,
+      phase,
+      themes,
       accuracy,
       classification,
     };
   });
+
+  const bookDeviationPly = detectBookDeviation(analyzedMoves);
+  if (bookDeviationPly !== null) {
+    const devMove = analyzedMoves.find((m) => m.ply === bookDeviationPly);
+    if (devMove) {
+      devMove.isBookDeviation = true;
+    }
+  }
 
   return {
     gameId: parsed.id,
@@ -363,5 +430,10 @@ export function buildGameAnalysis(
     positions,
     whiteSummary: summarizeSide(analyzedMoves, weights, 'w'),
     blackSummary: summarizeSide(analyzedMoves, weights, 'b'),
+    bookDeviationPly,
+    phaseRanges: {
+      middlegameStartPly,
+      endgameStartPly,
+    },
   };
 }
