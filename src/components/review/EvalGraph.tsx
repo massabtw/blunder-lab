@@ -5,6 +5,7 @@ import { evalToWinProbWhite, formatEvalScore } from '@/lib/chess/accuracy';
 import type {
   AnalyzedMove,
   EngineEval,
+  GameAnalysis,
   MoveClassification,
 } from '@/lib/chess/types';
 
@@ -12,6 +13,8 @@ interface EvalGraphProps {
   positions: EngineEval[];
   moves: AnalyzedMove[];
   currentPly: number;
+  bookDeviationPly?: number | null;
+  phaseRanges?: GameAnalysis['phaseRanges'];
   onSelectPly: (ply: number) => void;
 }
 
@@ -39,6 +42,8 @@ export function EvalGraph({
   positions,
   moves,
   currentPly,
+  bookDeviationPly,
+  phaseRanges,
   onSelectPly,
 }: EvalGraphProps) {
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -135,6 +140,79 @@ export function EvalGraph({
             strokeDasharray="4 3"
             strokeWidth="1"
           />
+
+          {/* Phase markers (Middlegame / Endgame) */}
+          {phaseRanges?.middlegameStartPly &&
+            points[phaseRanges.middlegameStartPly] && (
+              <g>
+                <line
+                  x1={points[phaseRanges.middlegameStartPly].x}
+                  y1="0"
+                  x2={points[phaseRanges.middlegameStartPly].x}
+                  y2={HEIGHT}
+                  stroke="#27272a"
+                  strokeDasharray="2 3"
+                  strokeWidth="1"
+                />
+                <text
+                  x={Math.min(WIDTH - 24, points[phaseRanges.middlegameStartPly].x + 3)}
+                  y="10"
+                  fontSize="8"
+                  fill="#71717a"
+                >
+                  Meio
+                </text>
+              </g>
+            )}
+
+          {phaseRanges?.endgameStartPly &&
+            points[phaseRanges.endgameStartPly] && (
+              <g>
+                <line
+                  x1={points[phaseRanges.endgameStartPly].x}
+                  y1="0"
+                  x2={points[phaseRanges.endgameStartPly].x}
+                  y2={HEIGHT}
+                  stroke="#27272a"
+                  strokeDasharray="2 3"
+                  strokeWidth="1"
+                />
+                <text
+                  x={Math.min(WIDTH - 24, points[phaseRanges.endgameStartPly].x + 3)}
+                  y="10"
+                  fontSize="8"
+                  fill="#71717a"
+                >
+                  Final
+                </text>
+              </g>
+            )}
+
+          {/* Book deviation marker */}
+          {bookDeviationPly &&
+            points[bookDeviationPly] && (
+              <g>
+                <line
+                  x1={points[bookDeviationPly].x}
+                  y1="0"
+                  x2={points[bookDeviationPly].x}
+                  y2={HEIGHT}
+                  stroke="#f59e0b"
+                  strokeOpacity="0.4"
+                  strokeDasharray="2 2"
+                  strokeWidth="1"
+                />
+                <text
+                  x={Math.min(WIDTH - 28, points[bookDeviationPly].x + 3)}
+                  y={HEIGHT - 4}
+                  fontSize="8"
+                  fill="#f59e0b"
+                  fillOpacity="0.8"
+                >
+                  Livro
+                </text>
+              </g>
+            )}
 
           {/* White & Black gradient area fills */}
           <path

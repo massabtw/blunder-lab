@@ -29,6 +29,7 @@ import type {
   AnalyzedMove,
   ColorSide,
   GameAnalysis,
+  GamePhase,
   MoveClassification,
   NormalizedGame,
   ParsedGame,
@@ -823,6 +824,8 @@ export function ReviewWorkspace() {
             positions={analysis?.positions ?? []}
             moves={analysis?.moves ?? []}
             currentPly={currentPly}
+            bookDeviationPly={analysis?.bookDeviationPly}
+            phaseRanges={analysis?.phaseRanges}
             onSelectPly={selectPly}
           />
 
@@ -842,7 +845,7 @@ export function ReviewWorkspace() {
             {currentAnalyzedMove && classificationInfo ? (
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <span className="font-mono text-sm font-semibold tabular-nums text-zinc-100">
                       {currentAnalyzedMove.moveNumber}
                       {currentAnalyzedMove.color === 'w' ? '.' : '...'}{' '}
@@ -853,6 +856,22 @@ export function ReviewWorkspace() {
                     >
                       {classificationInfo.label}
                     </span>
+                    <span className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
+                      {
+                        (
+                          {
+                            opening: 'Abertura',
+                            middlegame: 'Meio-jogo',
+                            endgame: 'Final',
+                          } satisfies Record<GamePhase, string>
+                        )[currentAnalyzedMove.phase]
+                      }
+                    </span>
+                    {currentAnalyzedMove.isBookDeviation && (
+                      <span className="rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
+                        Saída da teoria
+                      </span>
+                    )}
                   </div>
                   <span className="font-mono text-xs tabular-nums text-zinc-400">
                     {formatEvalScore(currentAnalyzedMove.evalBefore)} →{' '}
@@ -861,6 +880,19 @@ export function ReviewWorkspace() {
                     </span>
                   </span>
                 </div>
+
+                {currentAnalyzedMove.themes.length > 0 && (
+                  <div className="flex flex-wrap gap-1">
+                    {currentAnalyzedMove.themes.map((theme) => (
+                      <span
+                        key={theme}
+                        className="rounded border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 text-[10px] text-zinc-300"
+                      >
+                        {theme}
+                      </span>
+                    ))}
+                  </div>
+                )}
 
                 {currentAnalyzedMove.classification !== 'best' &&
                   currentAnalyzedMove.evalBefore.bestMoveSan && (
@@ -920,6 +952,10 @@ export function ReviewWorkspace() {
                           evalBeforeMate: currentAnalyzedMove.evalBefore.mate,
                           evalAfterCp: currentAnalyzedMove.evalAfter.cp,
                           evalAfterMate: currentAnalyzedMove.evalAfter.mate,
+                          openingName: parsedGame.headers.opening,
+                          eco: parsedGame.headers.eco,
+                          phase: currentAnalyzedMove.phase,
+                          themes: currentAnalyzedMove.themes,
                         }}
                       />
                     </div>

@@ -32,6 +32,7 @@ import type {
   ParsedGame,
   PuzzleItem,
   PuzzleStore,
+  TacticalTheme,
 } from '@/lib/chess/types';
 import { getStockfishClient } from '@/lib/engine/stockfishClient';
 import {
@@ -76,6 +77,8 @@ export function PuzzleTrainer({
   const [feedback, setFeedback] = useState<string | null>(null);
   const [solvedMoveSan, setSolvedMoveSan] = useState<string | null>(null);
   const [displayFen, setDisplayFen] = useState<string | null>(null);
+  const [selectedTheme, setSelectedTheme] = useState<TacticalTheme | 'all'>('all');
+  const [showThemeHint, setShowThemeHint] = useState(false);
 
   const checkAbortRef = useRef<AbortController | null>(null);
   const pvTimersRef = useRef<number[]>([]);
@@ -87,7 +90,7 @@ export function PuzzleTrainer({
     return () => window.clearTimeout(id);
   }, []);
 
-  const puzzles = useMemo<PuzzleItem[]>(() => {
+  const rawPuzzles = useMemo<PuzzleItem[]>(() => {
     const raw = extractPuzzles(
       analysis,
       playerSide,
@@ -101,6 +104,26 @@ export function PuzzleTrainer({
       return a.ply - b.ply;
     });
   }, [analysis, playerSide, parsedGame.headers.opening]);
+
+  const themeCounts = useMemo(() => {
+    const map = new Map<TacticalTheme, number>();
+    for (const p of rawPuzzles) {
+      for (const t of p.themes) {
+        map.set(t, (map.get(t) ?? 0) + 1);
+      }
+    }
+    return [...map.entries()].sort((a, b) => b[1] - a[1]);
+  }, [rawPuzzles]);
+
+  const effectiveTheme: TacticalTheme | 'all' =
+    selectedTheme === 'all' || themeCounts.some(([t]) => t === selectedTheme)
+      ? selectedTheme
+      : 'all';
+
+  const puzzles = useMemo<PuzzleItem[]>(() => {
+    if (effectiveTheme === 'all') return rawPuzzles;
+    return rawPuzzles.filter((p) => p.themes.includes(effectiveTheme));
+  }, [rawPuzzles, effectiveTheme]);
 
   const activePuzzle =
     puzzles[Math.min(currentIndex, Math.max(0, puzzles.length - 1))] ?? null;
@@ -127,6 +150,7 @@ export function PuzzleTrainer({
     setFeedback(null);
     setSolvedMoveSan(null);
     setDisplayFen(null);
+    setShowThemeHint(false);
   }
 
   function goToPuzzle(nextIdx: number) {
@@ -529,6 +553,44 @@ export function PuzzleTrainer({
               style={{ width: `${sessionPct}%` }}
             />
           </div>
+
+          {themeCounts.length > 0 && (
+            <div className="mt-2.5 flex flex-wrap gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  resetPuzzleState();
+                  setCurrentIndex(0);
+                  setSelectedTheme('all');
+                }}
+                className={`rounded border px-2 py-0.5 text-[10px] font-medium transition ${
+                  effectiveTheme === 'all'
+                    ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'
+                    : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                Todos ({rawPuzzles.length})
+              </button>
+              {themeCounts.map(([theme, count]) => (
+                <button
+                  key={theme}
+                  type="button"
+                  onClick={() => {
+                    resetPuzzleState();
+                    setCurrentIndex(0);
+                    setSelectedTheme(theme);
+                  }}
+                  className={`rounded border px-2 py-0.5 text-[10px] font-medium transition ${
+                    effectiveTheme === theme
+                      ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'
+                      : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  {theme} ({count})
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {!activePuzzle ? (
@@ -590,6 +652,31 @@ export function PuzzleTrainer({
                     </span>
                     . Encontre a resposta mais forte.
                   </p>
+                )}
+
+                {activePuzzle.themes.length > 0 && (
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-zinc-800/80 pt-2">
+                    {showThemeHint ||
+                    status === 'solved' ||
+                    status === 'revealed' ? (
+                      activePuzzle.themes.map((t) => (
+                        <span
+                          key={t}
+                          className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[10px] font-medium text-zinc-200"
+                        >
+                          {t}
+                        </span>
+                      ))
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setShowThemeHint(true)}
+                        className="text-[10px] font-medium text-zinc-400 underline decoration-zinc-700 underline-offset-2 transition hover:text-zinc-200"
+                      >
+                        Ver tema tático
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
 
@@ -726,6 +813,10 @@ export function PuzzleTrainer({
                       evalBeforeMate: activePuzzle.evalBefore.mate,
                       evalAfterCp: activePuzzle.evalAfter.cp,
                       evalAfterMate: activePuzzle.evalAfter.mate,
+                      openingName: parsedGame.headers.opening,
+                      eco: parsedGame.headers.eco,
+                      phase: activePuzzle.phase,
+                      themes: activePuzzle.themes,
                     }}
                   />
                 </div>

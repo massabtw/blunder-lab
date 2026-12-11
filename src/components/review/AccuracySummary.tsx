@@ -86,6 +86,49 @@ function PlayerAccuracyCard({
           <span className="opacity-75">??</span>
         </span>
       </div>
+
+      {/* Phase accuracy breakdown */}
+      <div className="mt-2 grid grid-cols-3 gap-1 border-t border-zinc-800/70 pt-2 font-mono text-[10px] tabular-nums">
+        <div
+          title="Precisão na Abertura"
+          className="flex items-center justify-between rounded bg-zinc-950/70 px-1.5 py-0.5"
+        >
+          <span className="text-[9px] uppercase tracking-wider text-zinc-500">
+            Ab
+          </span>
+          <span className="font-medium text-zinc-300">
+            {summary?.phaseAccuracy.opening != null
+              ? `${summary.phaseAccuracy.opening.toFixed(0)}%`
+              : '—'}
+          </span>
+        </div>
+        <div
+          title="Precisão no Meio-jogo"
+          className="flex items-center justify-between rounded bg-zinc-950/70 px-1.5 py-0.5"
+        >
+          <span className="text-[9px] uppercase tracking-wider text-zinc-500">
+            MJ
+          </span>
+          <span className="font-medium text-zinc-300">
+            {summary?.phaseAccuracy.middlegame != null
+              ? `${summary.phaseAccuracy.middlegame.toFixed(0)}%`
+              : '—'}
+          </span>
+        </div>
+        <div
+          title="Precisão no Final"
+          className="flex items-center justify-between rounded bg-zinc-950/70 px-1.5 py-0.5"
+        >
+          <span className="text-[9px] uppercase tracking-wider text-zinc-500">
+            Fin
+          </span>
+          <span className="font-medium text-zinc-300">
+            {summary?.phaseAccuracy.endgame != null
+              ? `${summary.phaseAccuracy.endgame.toFixed(0)}%`
+              : '—'}
+          </span>
+        </div>
+      </div>
     </div>
   );
 }

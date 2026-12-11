@@ -109,6 +109,19 @@ export function CoachPanel({
           <p className="whitespace-pre-line text-zinc-200">
             {activeResponse.explanation}
           </p>
+          {activeResponse.citations && activeResponse.citations.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-1 border-t border-zinc-800/70 pt-2">
+              {activeResponse.citations.map((c, idx) => (
+                <span
+                  key={`${c.section}-${c.page}-${idx}`}
+                  title={c.excerpt}
+                  className="rounded border border-zinc-800 bg-zinc-900/90 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400"
+                >
+                  FCO · {c.section} · p. {c.page}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>

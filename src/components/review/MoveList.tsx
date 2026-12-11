@@ -74,6 +74,13 @@ export function MoveList({
     const badge = effectiveClassification
       ? BADGE_MAP[effectiveClassification]
       : null;
+    const tooltipParts: string[] = [];
+    if (analyzed?.isBookDeviation) {
+      tooltipParts.push('Saída da abertura / desvio da teoria');
+    }
+    if (analyzed?.themes && analyzed.themes.length > 0) {
+      tooltipParts.push(analyzed.themes.join(' · '));
+    }
 
     return (
       <button
@@ -81,6 +88,7 @@ export function MoveList({
         ref={isActive ? activeRef : undefined}
         type="button"
         onClick={() => onSelectPly(move.ply)}
+        title={tooltipParts.length > 0 ? tooltipParts.join(' — ') : undefined}
         className={`relative flex w-full items-center justify-between rounded px-2 py-1 text-left font-mono text-xs tabular-nums transition ${
           isActive
             ? 'bg-emerald-500/12 text-emerald-200'
@@ -90,7 +98,15 @@ export function MoveList({
         {isActive && (
           <span className="absolute inset-y-1 left-0 w-[2px] rounded-r bg-emerald-400" />
         )}
-        <span className={isActive ? 'pl-1 font-semibold' : ''}>{move.san}</span>
+        <span className={`inline-flex items-center gap-1 ${isActive ? 'pl-1 font-semibold' : ''}`}>
+          <span>{move.san}</span>
+          {analyzed?.isBookDeviation && (
+            <span
+              aria-label="Desvio da abertura"
+              className="h-1.5 w-1.5 rounded-full bg-amber-400/80"
+            />
+          )}
+        </span>
         {badge && badge.symbol && (
           <span
             className={`ml-1.5 inline-flex min-w-[16px] justify-end text-[11px] font-bold ${badge.className}`}
