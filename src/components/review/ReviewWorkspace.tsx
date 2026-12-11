@@ -609,6 +609,8 @@ export function ReviewWorkspace() {
               analysis={analysis}
               parsedGame={parsedGame}
               playerSide={orientation}
+              boardTheme={boardTheme}
+              soundEnabled={soundEnabled}
               onPlayerSideChange={setOrientation}
               onBackToReview={(ply) => {
                 setWorkspaceMode('review');

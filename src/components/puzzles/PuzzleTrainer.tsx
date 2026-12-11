@@ -14,12 +14,17 @@ import {
   XCircle,
 } from 'lucide-react';
 import type { BoardArrow } from '@/components/board/ArrowOverlay';
+import type { BoardThemeId } from '@/components/board/boardThemes';
+import { CapturedMaterialBar } from '@/components/board/CapturedMaterialBar';
 import {
   ChessBoard,
   type SquareHighlightKind,
 } from '@/components/board/ChessBoard';
 import { EvalBar } from '@/components/board/EvalBar';
+import { CoachPanel } from '@/components/coach/CoachPanel';
+import { playChessSound } from '@/lib/audio/chessSounds';
 import { formatEvalScore } from '@/lib/chess/accuracy';
+import { computeMaterialSummary } from '@/lib/chess/material';
 import { parseUciMove } from '@/lib/chess/pgn';
 import type {
   ColorSide,
@@ -29,7 +34,6 @@ import type {
   PuzzleStore,
 } from '@/lib/chess/types';
 import { getStockfishClient } from '@/lib/engine/stockfishClient';
-import { CoachPanel } from '@/components/coach/CoachPanel';
 import {
   emptyPuzzleStore,
   extractPuzzles,
@@ -42,16 +46,26 @@ interface PuzzleTrainerProps {
   analysis: GameAnalysis;
   parsedGame: ParsedGame;
   playerSide: ColorSide;
+  boardTheme: BoardThemeId;
+  soundEnabled: boolean;
   onPlayerSideChange: (side: ColorSide) => void;
   onBackToReview: (ply?: number) => void;
 }
 
 type PuzzleStatus = 'idle' | 'checking' | 'wrong' | 'solved' | 'revealed';
 
+const HINT_STEPS = [
+  { level: 1, title: 'Peça certa' },
+  { level: 2, title: 'Seta tática' },
+  { level: 3, title: 'Linha completa' },
+] as const;
+
 export function PuzzleTrainer({
   analysis,
   parsedGame,
   playerSide,
+  boardTheme,
+  soundEnabled,
   onPlayerSideChange,
   onBackToReview,
 }: PuzzleTrainerProps) {
@@ -88,7 +102,8 @@ export function PuzzleTrainer({
     });
   }, [analysis, playerSide, parsedGame.headers.opening]);
 
-  const activePuzzle = puzzles[Math.min(currentIndex, Math.max(0, puzzles.length - 1))] ?? null;
+  const activePuzzle =
+    puzzles[Math.min(currentIndex, Math.max(0, puzzles.length - 1))] ?? null;
 
   const clearPvTimers = () => {
     for (const id of pvTimersRef.current) {
@@ -196,6 +211,7 @@ export function PuzzleTrainer({
       setFeedback(
         `Excelente! ${played.san} é o melhor lance (${formatEvalScore(activePuzzle.evalBefore)}).`
       );
+      playChessSound('puzzle-success', soundEnabled);
       setStore((prev) =>
         recordPuzzleOutcome(prev, activePuzzle.id, true, hintLevel)
       );
@@ -208,6 +224,7 @@ export function PuzzleTrainer({
       setFeedback(
         `${played.san} foi exatamente o erro da partida (${activePuzzle.classification === 'blunder' ? 'blunder' : 'mistake'}). Tente encontrar uma resposta melhor.`
       );
+      playChessSound('puzzle-error', soundEnabled);
       setStore((prev) =>
         recordPuzzleOutcome(prev, activePuzzle.id, false, hintLevel)
       );
@@ -243,6 +260,7 @@ export function PuzzleTrainer({
         setFeedback(
           `Boa! ${played.san} mantém a vantagem (${formatEvalScore(afterEval)}). Melhor da engine: ${activePuzzle.bestMoveSan}.`
         );
+        playChessSound('puzzle-success', soundEnabled);
         setStore((prev) =>
           recordPuzzleOutcome(prev, activePuzzle.id, true, hintLevel)
         );
@@ -252,6 +270,7 @@ export function PuzzleTrainer({
         setFeedback(
           `${played.san} deixa a avaliação cair para ${formatEvalScore(afterEval)}. Tente novamente ou peça uma dica.`
         );
+        playChessSound('puzzle-error', soundEnabled);
         setStore((prev) =>
           recordPuzzleOutcome(prev, activePuzzle.id, false, hintLevel)
         );
@@ -260,6 +279,7 @@ export function PuzzleTrainer({
       if (err instanceof DOMException && err.name === 'AbortError') return;
       setDisplayFen(null);
       setStatus('wrong');
+      playChessSound('puzzle-error', soundEnabled);
       setFeedback('Não foi possível validar o lance alternativo.');
     }
   }
@@ -301,30 +321,60 @@ export function PuzzleTrainer({
     return {};
   }, [activePuzzle, hintLevel, status]);
 
+  const boardFen =
+    displayFen ?? activePuzzle?.fenBefore ?? parsedGame.initialFen;
+  const boardOrientation = activePuzzle?.playerColor ?? playerSide;
+  const material = useMemo(
+    () => computeMaterialSummary(boardFen),
+    [boardFen]
+  );
+
   const accuracyRate =
     store.totalAttempts > 0
       ? Math.round((store.totalSolved / store.totalAttempts) * 100)
       : 0;
   const solvedInThisGame = puzzles.filter((p) => store.records[p.id]?.solved).length;
+  const sessionPct =
+    puzzles.length > 0
+      ? Math.round(((currentIndex + 1) / puzzles.length) * 100)
+      : 0;
 
   return (
-    <main className="mx-auto grid w-full max-w-[1440px] flex-1 grid-cols-1 lg:grid-cols-[minmax(0,1fr)_420px]">
-      {/* Left: Board */}
-      <section className="flex flex-col items-center justify-center border-b border-zinc-800 px-4 py-4 lg:border-b-0 lg:border-r lg:px-6 lg:py-6">
-        <div className="flex w-full max-w-[600px] flex-col gap-2.5">
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-medium text-zinc-300">
-              {activePuzzle
-                ? `Lance ${activePuzzle.moveNumber}${
-                    activePuzzle.playerColor === 'w' ? '.' : '...'
-                  } — Encontre o melhor lance das ${
-                    activePuzzle.playerColor === 'w' ? 'Brancas' : 'Pretas'
-                  }`
-                : 'Treinar Meus Erros'}
-            </span>
+    <main className="flex min-h-0 min-w-0 flex-1 flex-col lg:flex-row lg:overflow-hidden">
+      {/* Center Stage: Board */}
+      <section className="flex min-w-0 flex-1 flex-col items-center justify-center bg-[#0b0b0f] px-4 py-4 lg:overflow-hidden lg:px-6 lg:py-4">
+        <div className="flex w-full max-w-[600px] flex-col gap-2.5 lg:max-w-[min(640px,calc(100vh-195px))]">
+          {/* Top Player Strip */}
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex min-w-0 items-center gap-2">
+              <span
+                className={`h-2.5 w-2.5 shrink-0 rounded-full border border-zinc-600 ${
+                  boardOrientation === 'w' ? 'bg-zinc-900' : 'bg-zinc-100'
+                }`}
+              />
+              <span className="truncate font-medium text-zinc-200">
+                {boardOrientation === 'w'
+                  ? parsedGame.headers.black
+                  : parsedGame.headers.white}
+              </span>
+              <CapturedMaterialBar
+                capturedPieces={
+                  boardOrientation === 'w'
+                    ? material.capturedByBlack
+                    : material.capturedByWhite
+                }
+                pieceColor={boardOrientation === 'w' ? 'w' : 'b'}
+                advantage={
+                  boardOrientation === 'w'
+                    ? material.blackAdvantage
+                    : material.whiteAdvantage
+                }
+              />
+            </div>
+
             {activePuzzle && (
               <span
-                className={`rounded border px-1.5 py-0.5 font-mono text-[10px] uppercase ${
+                className={`rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase ${
                   activePuzzle.classification === 'blunder'
                     ? 'border-red-500/40 bg-red-500/10 text-red-300'
                     : 'border-amber-500/40 bg-amber-500/10 text-amber-300'
@@ -335,25 +385,23 @@ export function PuzzleTrainer({
             )}
           </div>
 
+          {/* EvalBar + ChessBoard */}
           <div className="flex items-stretch gap-2.5">
-            <div className="w-7 shrink-0">
+            <div className="w-6 shrink-0">
               <EvalBar
                 evaluation={
                   activePuzzle && (status === 'solved' || status === 'revealed')
                     ? activePuzzle.evalBefore
                     : null
                 }
-                orientation={activePuzzle?.playerColor ?? playerSide}
+                orientation={boardOrientation}
               />
             </div>
             <div className="flex-1">
               <ChessBoard
-                fen={
-                  displayFen ??
-                  activePuzzle?.fenBefore ??
-                  parsedGame.initialFen
-                }
-                orientation={activePuzzle?.playerColor ?? playerSide}
+                fen={boardFen}
+                orientation={boardOrientation}
+                theme={boardTheme}
                 interactive={
                   Boolean(activePuzzle) &&
                   status !== 'checking' &&
@@ -374,23 +422,59 @@ export function PuzzleTrainer({
               />
             </div>
           </div>
+
+          {/* Bottom Player Strip */}
+          <div className="flex items-center justify-between text-xs">
+            <div className="flex min-w-0 items-center gap-2">
+              <span
+                className={`h-2.5 w-2.5 shrink-0 rounded-full border border-zinc-600 ${
+                  boardOrientation === 'w' ? 'bg-zinc-100' : 'bg-zinc-900'
+                }`}
+              />
+              <span className="truncate font-medium text-zinc-200">
+                {boardOrientation === 'w'
+                  ? parsedGame.headers.white
+                  : parsedGame.headers.black}
+              </span>
+              <CapturedMaterialBar
+                capturedPieces={
+                  boardOrientation === 'w'
+                    ? material.capturedByWhite
+                    : material.capturedByBlack
+                }
+                pieceColor={boardOrientation === 'w' ? 'b' : 'w'}
+                advantage={
+                  boardOrientation === 'w'
+                    ? material.whiteAdvantage
+                    : material.blackAdvantage
+                }
+              />
+            </div>
+            <span className="font-mono text-[11px] text-zinc-500">
+              {activePuzzle
+                ? `Lance ${activePuzzle.moveNumber}${
+                    activePuzzle.playerColor === 'w' ? '.' : '...'
+                  } (${activePuzzle.playerColor === 'w' ? 'Brancas' : 'Pretas'})`
+                : 'Treino'}
+            </span>
+          </div>
         </div>
       </section>
 
-      {/* Right: Puzzle Controls & Stats */}
-      <aside className="flex flex-col bg-[#09090b]">
-        {/* Top controls & side selector */}
-        <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-3">
+      {/* Right Inspector: Session Progress, Feedback, Progressive Hints & Queue */}
+      <aside className="flex w-full shrink-0 flex-col border-t border-zinc-800 bg-[#09090b] lg:h-full lg:w-[390px] lg:overflow-y-auto lg:border-l lg:border-t-0 xl:w-[416px]">
+        {/* Top bar: Back + Side Switcher */}
+        <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-2.5">
           <button
             type="button"
             onClick={() => onBackToReview(activePuzzle?.ply)}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-300 hover:text-zinc-100"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-300 transition hover:text-zinc-100"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             Voltar à revisão
           </button>
 
-          <div className="flex items-center rounded border border-zinc-800 bg-zinc-950 p-0.5 text-xs">
+          <div className="flex items-center rounded-md border border-zinc-800 bg-zinc-950 p-0.5 text-xs">
             <button
               type="button"
               onClick={() => {
@@ -398,7 +482,7 @@ export function PuzzleTrainer({
                 setCurrentIndex(0);
                 onPlayerSideChange('w');
               }}
-              className={`rounded-sm px-2 py-0.5 transition ${
+              className={`rounded px-2.5 py-0.5 transition ${
                 playerSide === 'w'
                   ? 'bg-zinc-800 text-zinc-100'
                   : 'text-zinc-400 hover:text-zinc-200'
@@ -413,7 +497,7 @@ export function PuzzleTrainer({
                 setCurrentIndex(0);
                 onPlayerSideChange('b');
               }}
-              className={`rounded-sm px-2 py-0.5 transition ${
+              className={`rounded px-2.5 py-0.5 transition ${
                 playerSide === 'b'
                   ? 'bg-zinc-800 text-zinc-100'
                   : 'text-zinc-400 hover:text-zinc-200'
@@ -424,58 +508,53 @@ export function PuzzleTrainer({
           </div>
         </div>
 
-        {/* Session & Persisted Stats */}
-        <div className="grid grid-cols-3 divide-x divide-zinc-800 border-b border-zinc-800 text-center">
-          <div className="px-3 py-2.5">
-            <div className="text-[10px] uppercase tracking-wider text-zinc-500">
-              Nesta partida
-            </div>
-            <div className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-zinc-100">
-              {solvedInThisGame}/{puzzles.length}
-            </div>
+        {/* Session Progress Header */}
+        <div className="border-b border-zinc-800 bg-[#0b0b0f] px-4 py-3">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-mono font-medium tabular-nums text-zinc-200">
+              {puzzles.length > 0
+                ? `Puzzle ${currentIndex + 1} de ${puzzles.length}`
+                : 'Sem puzzles'}
+            </span>
+            <span className="font-mono text-[11px] tabular-nums text-zinc-400">
+              <span className="font-semibold text-emerald-400">
+                {accuracyRate}%
+              </span>{' '}
+              acerto · {solvedInThisGame}/{puzzles.length} na partida
+            </span>
           </div>
-          <div className="px-3 py-2.5">
-            <div className="text-[10px] uppercase tracking-wider text-zinc-500">
-              Resolvidos
-            </div>
-            <div className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-emerald-400">
-              {store.totalSolved}
-            </div>
-          </div>
-          <div className="px-3 py-2.5">
-            <div className="text-[10px] uppercase tracking-wider text-zinc-500">
-              Taxa de acerto
-            </div>
-            <div className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-zinc-100">
-              {accuracyRate}%
-            </div>
+          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-zinc-900">
+            <div
+              className="h-full rounded-full bg-emerald-400 transition-all duration-300 ease-out"
+              style={{ width: `${sessionPct}%` }}
+            />
           </div>
         </div>
 
         {!activePuzzle ? (
-          <div className="flex flex-1 flex-col items-center justify-center px-6 py-10 text-center">
+          <div className="flex flex-1 flex-col items-center justify-center px-6 py-12 text-center">
             <p className="text-sm font-medium text-zinc-200">
               Nenhum blunder ou mistake encontrado para as{' '}
               {playerSide === 'w' ? 'Brancas' : 'Pretas'}.
             </p>
-            <p className="mt-1 text-xs text-zinc-500">
-              Alterne o lado acima ou importe outra partida para treinar erros.
+            <p className="mt-1.5 text-xs text-zinc-500">
+              Alterne o lado acima ou selecione outra partida na biblioteca.
             </p>
           </div>
         ) : (
           <div className="flex flex-1 flex-col justify-between">
-            <div className="space-y-4 p-4">
-              {/* Queue Header */}
+            <div className="space-y-3.5 p-4">
+              {/* Queue Navigation + Context */}
               <div className="flex items-center justify-between">
-                <span className="font-mono text-xs tabular-nums text-zinc-400">
-                  Puzzle {currentIndex + 1} de {puzzles.length}
+                <span className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+                  Encontre o melhor lance
                 </span>
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
                     onClick={() => goToPuzzle(currentIndex - 1)}
                     aria-label="Puzzle anterior"
-                    className="rounded border border-zinc-800 bg-zinc-950 p-1 text-zinc-300 hover:bg-zinc-900"
+                    className="rounded-md border border-zinc-800 bg-zinc-950 p-1 text-zinc-300 transition hover:bg-zinc-900"
                   >
                     <ChevronLeft className="h-3.5 w-3.5" />
                   </button>
@@ -483,15 +562,14 @@ export function PuzzleTrainer({
                     type="button"
                     onClick={() => goToPuzzle(currentIndex + 1)}
                     aria-label="Próximo puzzle"
-                    className="rounded border border-zinc-800 bg-zinc-950 p-1 text-zinc-300 hover:bg-zinc-900"
+                    className="rounded-md border border-zinc-800 bg-zinc-950 p-1 text-zinc-300 transition hover:bg-zinc-900"
                   >
                     <ChevronRight className="h-3.5 w-3.5" />
                   </button>
                 </div>
               </div>
 
-              {/* Context */}
-              <div className="rounded border border-zinc-800 bg-zinc-950/70 p-3 text-xs leading-relaxed text-zinc-300">
+              <div className="rounded-md border border-zinc-800 bg-zinc-950/80 p-3 text-xs leading-relaxed text-zinc-300">
                 {activePuzzle.opponentLastMove ? (
                   <p>
                     Após{' '}
@@ -502,7 +580,7 @@ export function PuzzleTrainer({
                     <span className="font-mono font-semibold text-red-400">
                       {activePuzzle.playedMoveSan}
                     </span>
-                    . Encontre o melhor lance no tabuleiro.
+                    . Jogue a melhor resposta no tabuleiro.
                   </p>
                 ) : (
                   <p>
@@ -515,80 +593,108 @@ export function PuzzleTrainer({
                 )}
               </div>
 
-              {/* Feedback Banner */}
-              {feedback && (
-                <div
-                  className={`flex items-start gap-2 rounded border p-3 text-xs ${
-                    status === 'solved'
-                      ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'
-                      : status === 'wrong'
-                        ? 'border-red-500/40 bg-red-500/10 text-red-200'
-                        : status === 'checking'
-                          ? 'border-sky-500/40 bg-sky-500/10 text-sky-200'
-                          : 'border-amber-500/40 bg-amber-500/10 text-amber-200'
-                  }`}
-                >
-                  {status === 'solved' && (
-                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
-                  )}
-                  {status === 'wrong' && (
-                    <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />
-                  )}
-                  {status === 'checking' && (
-                    <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin text-sky-400" />
-                  )}
-                  {status === 'revealed' && (
-                    <Eye className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
-                  )}
-                  <span>{feedback}</span>
-                </div>
-              )}
-
-              {/* Actions: Progressive Hints & Retry / Next */}
-              <div className="flex flex-wrap items-center gap-2">
-                {status !== 'solved' && status !== 'revealed' && (
-                  <button
-                    type="button"
-                    onClick={handleNextHint}
-                    disabled={status === 'checking' || hintLevel >= 3}
-                    className="inline-flex items-center gap-1.5 rounded border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-200 transition hover:bg-amber-500/20 disabled:opacity-50"
-                  >
-                    <Lightbulb className="h-3.5 w-3.5" />
-                    {hintLevel === 0 && 'Dica 1: Destacar peça'}
-                    {hintLevel === 1 && 'Dica 2: Mostrar seta'}
-                    {hintLevel === 2 && 'Dica 3: Ver continuação'}
-                    {hintLevel >= 3 && 'Solução exibida'}
-                  </button>
+              {/* Reserved-height smooth Feedback Slot */}
+              <div
+                className={`flex min-h-[60px] items-center gap-2.5 rounded-md border px-3 py-2.5 text-xs transition-all duration-200 ${
+                  status === 'solved'
+                    ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'
+                    : status === 'wrong'
+                      ? 'border-red-500/40 bg-red-500/10 text-red-200'
+                      : status === 'checking'
+                        ? 'border-sky-500/40 bg-sky-500/10 text-sky-200'
+                        : status === 'revealed'
+                          ? 'border-amber-500/40 bg-amber-500/10 text-amber-200'
+                          : 'border-zinc-800/80 bg-zinc-950/40 text-zinc-500'
+                }`}
+              >
+                {status === 'solved' && (
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
                 )}
-
-                {(status === 'solved' || status === 'revealed' || status === 'wrong') && (
-                  <button
-                    type="button"
-                    onClick={resetPuzzleState}
-                    className="inline-flex items-center gap-1.5 rounded border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-800"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    Tentar novamente
-                  </button>
+                {status === 'wrong' && (
+                  <XCircle className="h-4 w-4 shrink-0 text-red-400" />
                 )}
-
-                {(status === 'solved' || status === 'revealed') &&
-                  puzzles.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => goToPuzzle(currentIndex + 1)}
-                      className="inline-flex items-center gap-1.5 rounded bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-emerald-400"
-                    >
-                      Próximo puzzle
-                      <ChevronRight className="h-3.5 w-3.5" />
-                    </button>
-                  )}
+                {status === 'checking' && (
+                  <Loader2 className="h-4 w-4 shrink-0 animate-spin text-sky-400" />
+                )}
+                {status === 'revealed' && (
+                  <Eye className="h-4 w-4 shrink-0 text-amber-400" />
+                )}
+                <span>
+                  {feedback ??
+                    'Clique ou arraste uma peça para testar sua resposta.'}
+                </span>
               </div>
 
-              {/* Solution summary when solved/revealed */}
+              {/* Progressive Hint Stepper Cards */}
+              <div className="space-y-2">
+                <div className="grid grid-cols-3 gap-1.5">
+                  {HINT_STEPS.map((step) => {
+                    const unlocked = hintLevel >= step.level;
+                    return (
+                      <div
+                        key={step.level}
+                        className={`rounded-md border px-2 py-1.5 text-center transition ${
+                          unlocked
+                            ? 'border-amber-500/40 bg-amber-500/10 text-amber-200'
+                            : 'border-zinc-800/80 bg-zinc-950 text-zinc-500'
+                        }`}
+                      >
+                        <div className="font-mono text-[10px] font-semibold">
+                          Dica {step.level}
+                        </div>
+                        <div className="text-[10px]">{step.title}</div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                  {status !== 'solved' && status !== 'revealed' && (
+                    <button
+                      type="button"
+                      onClick={handleNextHint}
+                      disabled={status === 'checking' || hintLevel >= 3}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-200 transition hover:bg-amber-500/20 disabled:opacity-50"
+                    >
+                      <Lightbulb className="h-3.5 w-3.5" />
+                      {hintLevel === 0 && 'Dica 1: Destacar peça'}
+                      {hintLevel === 1 && 'Dica 2: Mostrar seta'}
+                      {hintLevel === 2 && 'Dica 3: Ver continuação'}
+                      {hintLevel >= 3 && 'Solução exibida'}
+                    </button>
+                  )}
+
+                  {(status === 'solved' ||
+                    status === 'revealed' ||
+                    status === 'wrong') && (
+                    <button
+                      type="button"
+                      onClick={resetPuzzleState}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-zinc-800"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      Tentar novamente
+                    </button>
+                  )}
+
+                  {(status === 'solved' || status === 'revealed') &&
+                    puzzles.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => goToPuzzle(currentIndex + 1)}
+                        className="inline-flex items-center gap-1.5 rounded-md border border-emerald-500/40 bg-emerald-500/20 px-3 py-1.5 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/30"
+                      >
+                        Próximo puzzle
+                        <ChevronRight className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                </div>
+              </div>
+
+              {/* Solution summary + Coach when solved/revealed */}
               {(status === 'solved' || status === 'revealed') && (
-                <div className="space-y-3">
-                  <div className="rounded border border-zinc-800 bg-zinc-950 p-3 font-mono text-xs text-zinc-300">
+                <div className="space-y-2.5">
+                  <div className="rounded-md border border-zinc-800 bg-zinc-950 p-3 font-mono text-xs text-zinc-300">
                     <div>
                       <span className="text-zinc-500">Melhor lance: </span>
                       <span className="font-semibold text-emerald-400">
@@ -604,6 +710,7 @@ export function PuzzleTrainer({
 
                   <CoachPanel
                     cacheKey={`puzzle:${activePuzzle.id}`}
+                    severity={activePuzzle.classification}
                     buttonLabel="Explicar erro com Coach"
                     request={{
                       fen: activePuzzle.fenBefore,
@@ -627,8 +734,11 @@ export function PuzzleTrainer({
 
             {/* Puzzle Queue Chips */}
             <div className="border-t border-zinc-800 px-4 py-3">
-              <div className="mb-2 text-[10px] font-medium uppercase tracking-wider text-zinc-500">
-                Fila de revisão ({puzzles.length})
+              <div className="mb-2 flex items-center justify-between text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+                <span>Fila de revisão ({puzzles.length})</span>
+                <span className="font-mono tabular-nums text-zinc-400">
+                  Total: {store.totalSolved} resolvidos
+                </span>
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {puzzles.map((p, idx) => {
@@ -639,7 +749,7 @@ export function PuzzleTrainer({
                       key={p.id}
                       type="button"
                       onClick={() => goToPuzzle(idx)}
-                      className={`rounded border px-2 py-1 font-mono text-[11px] tabular-nums transition ${
+                      className={`rounded-md border px-2 py-1 font-mono text-[11px] tabular-nums transition ${
                         isCurrent
                           ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-200'
                           : rec?.solved
