@@ -183,6 +183,26 @@ export interface PuzzleStore {
   totalSolved: number;
 }
 
+export interface FcoCitation {
+  section: string;
+  page: number;
+  excerpt?: string;
+}
+
+export interface OpeningGuideResponse {
+  openingName: string;
+  eco?: string;
+  summary: string;
+  whitePlans: string[];
+  blackPlans: string[];
+  pawnStructure: string;
+  commonMistakes: string[];
+  answer?: string;
+  citations: FcoCitation[];
+  source: 'groq' | 'local';
+  fcoAvailable: boolean;
+}
+
 export interface CoachRequest {
   fen: string;
   playedSan: string;
@@ -197,10 +217,15 @@ export interface CoachRequest {
   evalBeforeMate: number | null;
   evalAfterCp: number | null;
   evalAfterMate: number | null;
+  openingName?: string;
+  eco?: string;
+  phase?: GamePhase;
+  themes?: TacticalTheme[];
 }
 
 export interface CoachResponse {
   explanation: string;
   source: 'groq' | 'heuristic';
   model?: string;
+  citations?: FcoCitation[];
 }
