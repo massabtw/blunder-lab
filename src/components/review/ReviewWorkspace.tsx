@@ -31,8 +31,9 @@ import { getStockfishClient } from '@/lib/engine/stockfishClient';
 import { CoachPanel } from '@/components/coach/CoachPanel';
 import { PuzzleTrainer } from '@/components/puzzles/PuzzleTrainer';
 import { EvalGraph } from './EvalGraph';
-import { ImportBar, type ImportTab } from './ImportBar';
+import { GamesSidebar, type ImportTab } from './GamesSidebar';
 import { MoveList } from './MoveList';
+import { TopHeader, type BoardThemeKey } from './TopHeader';
 
 const CLASSIFICATION_LABEL: Record<
   MoveClassification,
@@ -85,6 +86,11 @@ export function ReviewWorkspace() {
 
   const [isFetchingGames, setIsFetchingGames] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
+  const [searchedUsername, setSearchedUsername] = useState<string | null>(null);
+
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [boardTheme, setBoardTheme] = useState<BoardThemeKey>('walnut');
+  const [soundEnabled, setSoundEnabled] = useState(true);
 
   const [workspaceMode, setWorkspaceMode] = useState<'review' | 'puzzles'>(
     'review'
@@ -205,6 +211,7 @@ export function ReviewWorkspace() {
         const others = prev.filter((g) => g.source !== platform);
         return [...imported, ...others];
       });
+      setSearchedUsername(username.trim());
 
       const first = imported[0];
       const lower = username.trim().toLowerCase();
@@ -389,56 +396,71 @@ export function ReviewWorkspace() {
     : null;
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#09090b] text-zinc-100">
-      <ImportBar
-        activeTab={activeTab}
-        onTabChange={(tab) => {
-          setActiveTab(tab);
-          setFetchError(null);
-          if (tab === 'demo') {
-            const firstDemo = games.find((g) => g.source === 'demo');
-            if (firstDemo && selectedGame.source !== 'demo') {
-              activateGame(firstDemo);
-            }
-          }
-        }}
-        games={games}
-        selectedGameId={selectedGame.id}
-        onSelectGame={(g) => activateGame(g)}
-        onImportRemote={handleImportRemote}
-        onLoadPgn={handleLoadPgn}
-        isFetchingGames={isFetchingGames}
-        fetchError={fetchError}
-        depth={depth}
-        onDepthChange={setDepth}
-        isAnalyzing={isAnalyzing}
-        progress={progress}
-        hasAnalysis={Boolean(analysis)}
-        onAnalyze={handleAnalyze}
-        onCancelAnalyze={handleCancelAnalyze}
+    <div className="flex min-h-screen flex-col bg-[#09090b] text-zinc-100 lg:h-screen lg:overflow-hidden">
+      <TopHeader
+        sidebarOpen={sidebarOpen}
+        onToggleSidebar={() => setSidebarOpen((prev) => !prev)}
         workspaceMode={workspaceMode}
         onWorkspaceModeChange={setWorkspaceMode}
+        hasAnalysis={Boolean(analysis)}
         puzzleCount={puzzleCount}
+        depth={depth}
+        onDepthChange={setDepth}
+        boardTheme={boardTheme}
+        onBoardThemeChange={setBoardTheme}
+        soundEnabled={soundEnabled}
+        onToggleSound={() => setSoundEnabled((prev) => !prev)}
+        isAnalyzing={isAnalyzing}
+        progress={progress}
+        onAnalyze={handleAnalyze}
+        onCancelAnalyze={handleCancelAnalyze}
       />
 
-      {workspaceMode === 'puzzles' && analysis ? (
-        <PuzzleTrainer
-          analysis={analysis}
-          parsedGame={parsedGame}
-          playerSide={orientation}
-          onPlayerSideChange={setOrientation}
-          onBackToReview={(ply) => {
-            setWorkspaceMode('review');
-            if (typeof ply === 'number') {
-              selectPly(ply);
-            }
-          }}
-        />
-      ) : (
-        <main className="mx-auto grid w-full max-w-[1440px] flex-1 grid-cols-1 lg:grid-cols-[minmax(0,1fr)_420px]">
-        {/* Left: Board + Eval Bar */}
-        <section className="flex flex-col items-center justify-center border-b border-zinc-800 px-4 py-4 lg:border-b-0 lg:border-r lg:px-6 lg:py-6">
-          <div className="flex w-full max-w-[600px] flex-col gap-2.5">
+      <div className="flex min-h-0 flex-1 flex-col lg:flex-row lg:overflow-hidden">
+        {sidebarOpen && (
+          <GamesSidebar
+            activeTab={activeTab}
+            onTabChange={(tab) => {
+              setActiveTab(tab);
+              setFetchError(null);
+              if (tab === 'demo') {
+                const firstDemo = games.find((g) => g.source === 'demo');
+                if (firstDemo && selectedGame.source !== 'demo') {
+                  activateGame(firstDemo);
+                }
+              }
+            }}
+            games={games}
+            selectedGameId={selectedGame.id}
+            onSelectGame={(g) => activateGame(g)}
+            onImportRemote={handleImportRemote}
+            onLoadPgn={handleLoadPgn}
+            isFetchingGames={isFetchingGames}
+            fetchError={fetchError}
+            searchedUsername={searchedUsername}
+          />
+        )}
+
+        {workspaceMode === 'puzzles' && analysis ? (
+          <div className="flex min-h-0 min-w-0 flex-1 overflow-y-auto lg:overflow-hidden">
+            <PuzzleTrainer
+              analysis={analysis}
+              parsedGame={parsedGame}
+              playerSide={orientation}
+              onPlayerSideChange={setOrientation}
+              onBackToReview={(ply) => {
+                setWorkspaceMode('review');
+                if (typeof ply === 'number') {
+                  selectPly(ply);
+                }
+              }}
+            />
+          </div>
+        ) : (
+          <main className="flex min-h-0 min-w-0 flex-1 flex-col lg:flex-row lg:overflow-hidden">
+            {/* Center Stage: Board + Eval Bar + Player Bars */}
+            <section className="flex min-w-0 flex-1 flex-col items-center justify-center bg-[#0b0b0f] px-4 py-4 lg:overflow-hidden lg:px-6 lg:py-4">
+              <div className="flex w-full max-w-[600px] flex-col gap-2.5 lg:max-w-[min(640px,calc(100vh-195px))]">
             {/* Top Player Strip */}
             <div className="flex items-center justify-between text-xs">
               <div className="flex items-center gap-2">
@@ -587,8 +609,8 @@ export function ReviewWorkspace() {
           </div>
         </section>
 
-        {/* Right Panel: Accuracy, EvalGraph, Move Insight & MoveList */}
-        <aside className="flex flex-col bg-[#09090b] lg:max-h-[calc(100vh-52px)]">
+        {/* Right Inspector: Accuracy, EvalGraph, Move Insight & MoveList */}
+        <aside className="flex w-full shrink-0 flex-col border-t border-zinc-800 bg-[#09090b] lg:h-full lg:w-[390px] lg:overflow-hidden lg:border-l lg:border-t-0 xl:w-[416px]">
           {/* Accuracy Header */}
           <div className="grid grid-cols-2 divide-x divide-zinc-800 border-b border-zinc-800">
             <div className="px-4 py-3">
@@ -736,8 +758,9 @@ export function ReviewWorkspace() {
             onSelectPly={selectPly}
           />
         </aside>
-      </main>
-      )}
+          </main>
+        )}
+      </div>
     </div>
   );
 }
