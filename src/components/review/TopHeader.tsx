@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Activity,
+  BookOpen,
   ChevronDown,
   PanelLeft,
   Play,
@@ -29,11 +30,13 @@ const THEME_OPTIONS: Array<{
 
 const DEPTH_OPTIONS = [10, 12, 14] as const;
 
+export type WorkspaceMode = 'review' | 'puzzles' | 'openings';
+
 interface TopHeaderProps {
   sidebarOpen: boolean;
   onToggleSidebar: () => void;
-  workspaceMode: 'review' | 'puzzles';
-  onWorkspaceModeChange: (mode: 'review' | 'puzzles') => void;
+  workspaceMode: WorkspaceMode;
+  onWorkspaceModeChange: (mode: WorkspaceMode) => void;
   hasAnalysis: boolean;
   puzzleCount: number;
   depth: number;
@@ -162,6 +165,19 @@ export function TopHeader({
                 {puzzleCount}
               </span>
             )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onWorkspaceModeChange('openings')}
+            className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium transition ${
+              workspaceMode === 'openings'
+                ? 'bg-emerald-500/15 text-emerald-300 ring-1 ring-inset ring-emerald-500/30'
+                : 'text-zinc-400 hover:text-zinc-200'
+            }`}
+          >
+            <BookOpen className="h-3.5 w-3.5" />
+            <span>Aberturas</span>
           </button>
         </nav>
       </div>

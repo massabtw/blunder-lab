@@ -35,13 +35,14 @@ import type {
 } from '@/lib/chess/types';
 import { getStockfishClient } from '@/lib/engine/stockfishClient';
 import { CoachPanel } from '@/components/coach/CoachPanel';
+import { OpeningExplorer } from '@/components/openings/OpeningExplorer';
 import { PuzzleTrainer } from '@/components/puzzles/PuzzleTrainer';
 import { AccuracySummary } from './AccuracySummary';
 import { EvalGraph } from './EvalGraph';
 import { GamesSidebar, type ImportTab } from './GamesSidebar';
 import { MoveList } from './MoveList';
 import { PlaybackDock } from './PlaybackDock';
-import { TopHeader } from './TopHeader';
+import { TopHeader, type WorkspaceMode } from './TopHeader';
 
 const CLASSIFICATION_LABEL: Record<
   MoveClassification,
@@ -122,9 +123,12 @@ export function ReviewWorkspace() {
     return () => window.clearTimeout(id);
   }, []);
 
-  const [workspaceMode, setWorkspaceMode] = useState<'review' | 'puzzles'>(
-    'review'
-  );
+  const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>('review');
+  const [openingStudyTarget, setOpeningStudyTarget] = useState<{
+    openingName?: string;
+    eco?: string;
+    key: number;
+  } | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
 
@@ -586,7 +590,7 @@ export function ReviewWorkspace() {
       />
 
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row lg:overflow-hidden">
-        {sidebarOpen && (
+        {sidebarOpen && workspaceMode !== 'openings' && (
           <GamesSidebar
             activeTab={activeTab}
             onTabChange={(tab) => {
@@ -610,7 +614,13 @@ export function ReviewWorkspace() {
           />
         )}
 
-        {workspaceMode === 'puzzles' && analysis ? (
+        {workspaceMode === 'openings' ? (
+          <OpeningExplorer
+            boardTheme={boardTheme}
+            soundEnabled={soundEnabled}
+            initialSelection={openingStudyTarget}
+          />
+        ) : workspaceMode === 'puzzles' && analysis ? (
           <div className="flex min-h-0 min-w-0 flex-1 overflow-y-auto lg:overflow-hidden">
             <PuzzleTrainer
               analysis={analysis}
@@ -671,14 +681,30 @@ export function ReviewWorkspace() {
                 />
               </div>
               {parsedGame.headers.opening && (
-                <span className="inline-flex max-w-[260px] items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-950 px-2.5 py-0.5 text-[11px] text-zinc-400">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsAutoPlaying(false);
+                    setOpeningStudyTarget({
+                      openingName: parsedGame.headers.opening,
+                      eco: parsedGame.headers.eco,
+                      key: Date.now(),
+                    });
+                    setWorkspaceMode('openings');
+                  }}
+                  title="Abrir guia completo no Fundamental Chess Openings"
+                  className="inline-flex max-w-[290px] items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-950 px-2.5 py-0.5 text-[11px] text-zinc-400 transition hover:border-emerald-500/40 hover:text-emerald-200"
+                >
                   {parsedGame.headers.eco && (
                     <span className="font-mono font-semibold text-zinc-300">
                       {parsedGame.headers.eco}
                     </span>
                   )}
                   <span className="truncate">{parsedGame.headers.opening}</span>
-                </span>
+                  <span className="shrink-0 font-medium text-emerald-400">
+                    Estudar no FCO →
+                  </span>
+                </button>
               )}
             </div>
 
