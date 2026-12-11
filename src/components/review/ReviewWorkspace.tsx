@@ -2,14 +2,13 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
+import { RotateCcw } from 'lucide-react';
 import {
-  ChevronFirst,
-  ChevronLast,
-  ChevronLeft,
-  ChevronRight,
-  FlipVertical2,
-  RotateCcw,
-} from 'lucide-react';
+  loadSoundEnabled,
+  playChessSound,
+  saveSoundEnabled,
+  soundKindForMove,
+} from '@/lib/audio/chessSounds';
 import type { BoardArrow } from '@/components/board/ArrowOverlay';
 import {
   loadBoardTheme,
@@ -40,6 +39,7 @@ import { PuzzleTrainer } from '@/components/puzzles/PuzzleTrainer';
 import { EvalGraph } from './EvalGraph';
 import { GamesSidebar, type ImportTab } from './GamesSidebar';
 import { MoveList } from './MoveList';
+import { PlaybackDock } from './PlaybackDock';
 import { TopHeader } from './TopHeader';
 
 const CLASSIFICATION_LABEL: Record<
@@ -98,10 +98,12 @@ export function ReviewWorkspace() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [boardTheme, setBoardTheme] = useState<BoardThemeId>('walnut');
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const [isAutoPlaying, setIsAutoPlaying] = useState(false);
 
   useEffect(() => {
     const id = window.setTimeout(() => {
       setBoardTheme(loadBoardTheme());
+      setSoundEnabled(loadSoundEnabled());
     }, 0);
     return () => window.clearTimeout(id);
   }, []);
@@ -121,13 +123,38 @@ export function ReviewWorkspace() {
   const totalPlies = parsedGame.moves.length;
 
   const selectPly = useCallback(
-    (ply: number) => {
+    (ply: number, options?: { keepAutoPlay?: boolean }) => {
       const clamped = Math.max(0, Math.min(totalPlies, ply));
+      if (!options?.keepAutoPlay) {
+        setIsAutoPlaying(false);
+      }
       setExplorationFen(null);
       setCurrentPly(clamped);
+      if (clamped > 0 && clamped !== currentPly) {
+        const move = parsedGame.moves[clamped - 1];
+        if (move) {
+          playChessSound(soundKindForMove(move), soundEnabled);
+        }
+      }
     },
-    [totalPlies]
+    [totalPlies, currentPly, parsedGame.moves, soundEnabled]
   );
+
+  useEffect(() => {
+    if (!isAutoPlaying || workspaceMode !== 'review') return;
+    if (currentPly >= totalPlies) {
+      const stopId = window.setTimeout(() => setIsAutoPlaying(false), 0);
+      return () => window.clearTimeout(stopId);
+    }
+    const timer = window.setInterval(() => {
+      const next = currentPly + 1;
+      if (next >= totalPlies) {
+        setIsAutoPlaying(false);
+      }
+      selectPly(next, { keepAutoPlay: next < totalPlies });
+    }, 700);
+    return () => window.clearInterval(timer);
+  }, [isAutoPlaying, workspaceMode, currentPly, totalPlies, selectPly]);
 
   // Keyboard navigation
   useEffect(() => {
@@ -343,6 +370,14 @@ export function ReviewWorkspace() {
       }
 
       setExplorationFen(chess.fen());
+      playChessSound(
+        soundKindForMove({
+          san: played.san,
+          captured: played.captured,
+          isCheck: chess.inCheck(),
+        }),
+        soundEnabled
+      );
     } catch {
       // Ignore illegal moves
     }
@@ -440,7 +475,13 @@ export function ReviewWorkspace() {
           saveBoardTheme(t);
         }}
         soundEnabled={soundEnabled}
-        onToggleSound={() => setSoundEnabled((prev) => !prev)}
+        onToggleSound={() =>
+          setSoundEnabled((prev) => {
+            const next = !prev;
+            saveSoundEnabled(next);
+            return next;
+          })
+        }
         isAnalyzing={isAnalyzing}
         progress={progress}
         onAnalyze={handleAnalyze}
@@ -614,61 +655,29 @@ export function ReviewWorkspace() {
                   </button>
                 )}
               </div>
-
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => selectPly(0)}
-                  disabled={currentPly === 0 && !explorationFen}
-                  title="Início (Home)"
-                  aria-label="Ir para o início"
-                  className="rounded border border-zinc-800 bg-zinc-950 p-1.5 text-zinc-300 transition hover:bg-zinc-900 disabled:opacity-35"
-                >
-                  <ChevronFirst className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => selectPly(currentPly - 1)}
-                  disabled={currentPly === 0 && !explorationFen}
-                  title="Lance anterior (←)"
-                  aria-label="Lance anterior"
-                  className="rounded border border-zinc-800 bg-zinc-950 p-1.5 text-zinc-300 transition hover:bg-zinc-900 disabled:opacity-35"
-                >
-                  <ChevronLeft className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => selectPly(currentPly + 1)}
-                  disabled={currentPly >= totalPlies && !explorationFen}
-                  title="Próximo lance (→)"
-                  aria-label="Próximo lance"
-                  className="rounded border border-zinc-800 bg-zinc-950 p-1.5 text-zinc-300 transition hover:bg-zinc-900 disabled:opacity-35"
-                >
-                  <ChevronRight className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => selectPly(totalPlies)}
-                  disabled={currentPly >= totalPlies && !explorationFen}
-                  title="Final (End)"
-                  aria-label="Ir para o final"
-                  className="rounded border border-zinc-800 bg-zinc-950 p-1.5 text-zinc-300 transition hover:bg-zinc-900 disabled:opacity-35"
-                >
-                  <ChevronLast className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setOrientation((prev) => (prev === 'w' ? 'b' : 'w'))
-                  }
-                  title="Inverter tabuleiro (F)"
-                  aria-label="Inverter tabuleiro"
-                  className="ml-1 rounded border border-zinc-800 bg-zinc-950 p-1.5 text-zinc-300 transition hover:bg-zinc-900"
-                >
-                  <FlipVertical2 className="h-3.5 w-3.5" />
-                </button>
-              </div>
             </div>
+
+            {/* Ergonomic Playback Dock */}
+            <PlaybackDock
+              currentPly={currentPly}
+              totalPlies={totalPlies}
+              isExploring={Boolean(explorationFen)}
+              isAutoPlaying={isAutoPlaying}
+              onFirst={() => selectPly(0)}
+              onPrev={() => selectPly(currentPly - 1)}
+              onToggleAutoPlay={() => {
+                if (currentPly >= totalPlies) {
+                  setCurrentPly(0);
+                }
+                setExplorationFen(null);
+                setIsAutoPlaying((prev) => !prev);
+              }}
+              onNext={() => selectPly(currentPly + 1)}
+              onLast={() => selectPly(totalPlies)}
+              onFlip={() =>
+                setOrientation((prev) => (prev === 'w' ? 'b' : 'w'))
+              }
+            />
           </div>
         </section>
 
