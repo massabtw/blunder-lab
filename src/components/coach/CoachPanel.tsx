@@ -1,0 +1,100 @@
+'use client';
+
+import React, { useRef, useState } from 'react';
+import { Loader2, Sparkles } from 'lucide-react';
+import type { CoachRequest, CoachResponse } from '@/lib/chess/types';
+
+interface CoachPanelProps {
+  cacheKey: string;
+  request: CoachRequest | null;
+  buttonLabel?: string;
+}
+
+export function CoachPanel({
+  cacheKey,
+  request,
+  buttonLabel = 'Explicar com Coach',
+}: CoachPanelProps) {
+  const [cache, setCache] = useState<Record<string, CoachResponse>>({});
+  const [loadingKey, setLoadingKey] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  if (!request) return null;
+
+  const activeResponse = cache[cacheKey] ?? null;
+  const isLoading = loadingKey === cacheKey;
+
+  async function handleExplain() {
+    if (!request || activeResponse || isLoading) return;
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    setLoadingKey(cacheKey);
+    setError(null);
+
+    try {
+      const res = await fetch('/api/explain', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(request),
+        signal: controller.signal,
+      });
+      const data = (await res.json()) as CoachResponse & { error?: string };
+      if (!res.ok) {
+        setError(data.error ?? 'Não foi possível gerar a explicação.');
+        return;
+      }
+      setCache((prev) => ({
+        ...prev,
+        [cacheKey]: data,
+      }));
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      setError('Falha ao consultar o Coach Tático.');
+    } finally {
+      setLoadingKey((curr) => (curr === cacheKey ? null : curr));
+    }
+  }
+
+  return (
+    <div className="space-y-2">
+      {!activeResponse ? (
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={handleExplain}
+            disabled={isLoading}
+            className="inline-flex items-center gap-1.5 rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-xs font-medium text-zinc-200 transition hover:border-emerald-500/50 hover:bg-zinc-800 disabled:opacity-50"
+          >
+            {isLoading ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-400" />
+            ) : (
+              <Sparkles className="h-3.5 w-3.5 text-emerald-400" />
+            )}
+            {isLoading ? 'Gerando explicação...' : buttonLabel}
+          </button>
+          {error && <span className="text-[11px] text-red-400">{error}</span>}
+        </div>
+      ) : (
+        <div className="rounded border border-zinc-800 bg-zinc-950/90 p-2.5 text-xs leading-relaxed text-zinc-300">
+          <div className="mb-1.5 flex items-center justify-between">
+            <span className="inline-flex items-center gap-1 text-[10px] font-medium uppercase tracking-wider text-emerald-400">
+              <Sparkles className="h-3 w-3" />
+              Coach Tático
+            </span>
+            <span className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
+              {activeResponse.source === 'groq'
+                ? 'Groq · Llama 3.3'
+                : 'Modo Heurístico'}
+            </span>
+          </div>
+          <p className="whitespace-pre-line text-zinc-200">
+            {activeResponse.explanation}
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}

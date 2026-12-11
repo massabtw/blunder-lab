@@ -29,6 +29,7 @@ import type {
   PuzzleStore,
 } from '@/lib/chess/types';
 import { getStockfishClient } from '@/lib/engine/stockfishClient';
+import { CoachPanel } from '@/components/coach/CoachPanel';
 import {
   emptyPuzzleStore,
   extractPuzzles,
@@ -586,18 +587,40 @@ export function PuzzleTrainer({
 
               {/* Solution summary when solved/revealed */}
               {(status === 'solved' || status === 'revealed') && (
-                <div className="rounded border border-zinc-800 bg-zinc-950 p-3 font-mono text-xs text-zinc-300">
-                  <div>
-                    <span className="text-zinc-500">Melhor lance: </span>
-                    <span className="font-semibold text-emerald-400">
-                      {solvedMoveSan ?? activePuzzle.bestMoveSan}
-                    </span>
-                  </div>
-                  {activePuzzle.pvSan.length > 0 && (
-                    <div className="mt-1 text-[11px] text-zinc-500">
-                      Linha: {activePuzzle.pvSan.slice(0, 6).join(' ')}
+                <div className="space-y-3">
+                  <div className="rounded border border-zinc-800 bg-zinc-950 p-3 font-mono text-xs text-zinc-300">
+                    <div>
+                      <span className="text-zinc-500">Melhor lance: </span>
+                      <span className="font-semibold text-emerald-400">
+                        {solvedMoveSan ?? activePuzzle.bestMoveSan}
+                      </span>
                     </div>
-                  )}
+                    {activePuzzle.pvSan.length > 0 && (
+                      <div className="mt-1 text-[11px] text-zinc-500">
+                        Linha: {activePuzzle.pvSan.slice(0, 6).join(' ')}
+                      </div>
+                    )}
+                  </div>
+
+                  <CoachPanel
+                    cacheKey={`puzzle:${activePuzzle.id}`}
+                    buttonLabel="Explicar erro com Coach"
+                    request={{
+                      fen: activePuzzle.fenBefore,
+                      playedSan: activePuzzle.playedMoveSan,
+                      playedUci: activePuzzle.playedMoveUci,
+                      bestSan: activePuzzle.bestMoveSan,
+                      bestUci: activePuzzle.bestMoveUci,
+                      pvSan: activePuzzle.pvSan,
+                      playerColor: activePuzzle.playerColor,
+                      classification: activePuzzle.classification,
+                      winDrop: activePuzzle.winDrop,
+                      evalBeforeCp: activePuzzle.evalBefore.cp,
+                      evalBeforeMate: activePuzzle.evalBefore.mate,
+                      evalAfterCp: activePuzzle.evalAfter.cp,
+                      evalAfterMate: activePuzzle.evalAfter.mate,
+                    }}
+                  />
                 </div>
               )}
             </div>

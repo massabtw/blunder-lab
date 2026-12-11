@@ -28,6 +28,7 @@ import type {
   ParsedGame,
 } from '@/lib/chess/types';
 import { getStockfishClient } from '@/lib/engine/stockfishClient';
+import { CoachPanel } from '@/components/coach/CoachPanel';
 import { PuzzleTrainer } from '@/components/puzzles/PuzzleTrainer';
 import { EvalGraph } from './EvalGraph';
 import { ImportBar, type ImportTab } from './ImportBar';
@@ -677,16 +678,37 @@ export function ReviewWorkspace() {
 
                 {currentAnalyzedMove.classification !== 'best' &&
                   currentAnalyzedMove.evalBefore.bestMoveSan && (
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-zinc-400">
-                      <span>Melhor:</span>
-                      <span className="font-mono font-semibold text-emerald-400">
-                        {currentAnalyzedMove.evalBefore.bestMoveSan}
-                      </span>
-                      {currentAnalyzedMove.evalBefore.pvSan.length > 1 && (
-                        <span className="truncate font-mono text-[11px] text-zinc-500">
-                          ({currentAnalyzedMove.evalBefore.pvSan.slice(0, 5).join(' ')})
+                    <div className="space-y-2.5">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-zinc-400">
+                        <span>Melhor:</span>
+                        <span className="font-mono font-semibold text-emerald-400">
+                          {currentAnalyzedMove.evalBefore.bestMoveSan}
                         </span>
-                      )}
+                        {currentAnalyzedMove.evalBefore.pvSan.length > 1 && (
+                          <span className="truncate font-mono text-[11px] text-zinc-500">
+                            ({currentAnalyzedMove.evalBefore.pvSan.slice(0, 5).join(' ')})
+                          </span>
+                        )}
+                      </div>
+
+                      <CoachPanel
+                        cacheKey={`${parsedGame.id}:${currentAnalyzedMove.ply}`}
+                        request={{
+                          fen: currentAnalyzedMove.fenBefore,
+                          playedSan: currentAnalyzedMove.san,
+                          playedUci: currentAnalyzedMove.uci,
+                          bestSan: currentAnalyzedMove.evalBefore.bestMoveSan,
+                          bestUci: currentAnalyzedMove.evalBefore.bestMoveUci,
+                          pvSan: currentAnalyzedMove.evalBefore.pvSan,
+                          playerColor: currentAnalyzedMove.color,
+                          classification: currentAnalyzedMove.classification,
+                          winDrop: currentAnalyzedMove.winDrop,
+                          evalBeforeCp: currentAnalyzedMove.evalBefore.cp,
+                          evalBeforeMate: currentAnalyzedMove.evalBefore.mate,
+                          evalAfterCp: currentAnalyzedMove.evalAfter.cp,
+                          evalAfterMate: currentAnalyzedMove.evalAfter.mate,
+                        }}
+                      />
                     </div>
                   )}
               </div>
