@@ -1,36 +1,81 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# BlunderLab
 
-## Getting Started
+Aplicação web de análise pós-jogo de xadrez com estética minimalista editorial (dark mode). Importa partidas do **Chess.com**, **Lichess**, **PGN** ou **Partidas Demo**, executa análise lance a lance no navegador com **Stockfish 19 WASM**, explica os erros em português via **Groq** (com fallback heurístico offline) e transforma os próprios *blunders* e *mistakes* do jogador em puzzles interativos.
 
-First, run the development server:
+---
+
+## Screenshots
+
+### Workspace de Revisão & Gráfico SVG de Avaliação
+![Revisão Pós-Jogo no BlunderLab](docs/review-desktop.png)
+
+### Modo "Treinar Meus Erros" (Blunder-to-Puzzle)
+![Modo Puzzle no BlunderLab](docs/puzzle-mode.png)
+
+---
+
+## Funcionalidades
+
+- **Importação Unificada (`/api/games`):**
+  - **Chess.com:** busca os arquivos mensais de trás para frente até completar as 15 partidas padrão mais recentes.
+  - **Lichess:** consome NDJSON com PGN e abertura embutidos, normalizando até 15 partidas no mesmo contrato.
+  - **PGN & Partidas Demo:** parser sobre `chess.js` + 3 partidas demonstrativas embutidas para uso imediato e offline.
+- **Análise Local via Stockfish WASM (`public/stockfish/` + `src/lib/engine/`):**
+  - Utiliza o build **lite single-threaded** (`stockfish-19-lite-single.js` + `.wasm`) em Web Worker, sem depender de `SharedArrayBuffer` ou headers COOP/COEP.
+  - Avalia $N+1$ posições (`fenBefore` + `fenAfter` final), reutilizando a avaliação $i+1$ como `evalAfter` do lance $i$ e `evalBefore` do lance $i+1$.
+  - Normaliza todas as avaliações (`cp` e `mate`) para a perspectiva das Brancas e suporta cancelamento seguro via `AbortSignal`.
+- **Tabuleiro Interativo em React + SVG (`src/components/board/`):**
+  - Peças Staunton vetoriais nítidas, clique-para-mover e arrastar-e-soltar via Pointer Events, destaque de lances legais, promoção inline, Eval Bar vertical animada e setas SVG (vermelho para o erro, verde esmeralda para o melhor lance).
+  - Navegação completa por teclado: `←`, `→`, `Home`, `End` e `F` (inverter tabuleiro).
+- **Treinar Meus Erros (`src/components/puzzles/`):**
+  - Extrai `blunder` e `mistake` do jogador, posiciona o tabuleiro antes do erro e oculta a solução.
+  - Valida tanto o lance exato do Stockfish quanto alternativas equivalentes rapidamente em `depth: 10`.
+  - Dicas progressivas em 3 níveis (casa da peça → seta do melhor lance → reprodução da linha principal) e persistência em `localStorage` (`blunderlab:puzzles:v1`).
+- **Coach Tático em Português (`/api/explain` + `src/lib/coach/heuristic.ts`):**
+  - Quando `GROQ_API_KEY` está configurada, consulta o modelo `llama-3.3-70b-versatile` para explicar em até 4 linhas o que foi cedido e a ideia do melhor lance.
+  - Sem chave ou em falhas de rede, ativa automaticamente o analisador heurístico determinístico sobre `chess.js` e sinaliza o modo na interface.
+
+---
+
+## Fórmulas de Precisão e Classificação
+
+- **Probabilidade de Vitória (estilo Lichess):**
+  $$W(cp) = 50 + 50 \cdot \left(\frac{2}{1 + e^{-0.00368208 \cdot cp}} - 1\right)$$
+- **Classificação por queda de probabilidade (`winDrop`):**
+  - `best`: lance igual ao `bestMove` da engine ou `winDrop <= 1.5`
+  - `good`: `winDrop <= 5`
+  - `inaccuracy`: `winDrop <= 10`
+  - `mistake`: `winDrop <= 20`
+  - `blunder`: `winDrop > 20`
+- **Precisão por lance (`0–100%`):**
+  $$\text{Accuracy} = \text{clamp}\left(0, 100,\ 103.1668 \cdot e^{-0.04354 \cdot \text{winDrop}} - 3.1669\right)$$
+
+---
+
+## Setup Local
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+cp .env.example .env.local
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+### Variável de Ambiente (Opcional)
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Edite `.env.local` caso queira habilitar as explicações via Groq (sem ela, o Coach usa automaticamente o analisador heurístico determinístico):
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```env
+GROQ_API_KEY=gsk_...
+```
 
-## Learn More
+### Executar em Desenvolvimento ou Produção
 
-To learn more about Next.js, take a look at the following resources:
+```bash
+# Desenvolvimento
+npm run dev
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+# Build e servidor de produção
+npm run build
+npm run start
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Abra [http://localhost:3000](http://localhost:3000) no navegador.
