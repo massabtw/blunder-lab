@@ -588,7 +588,7 @@ export function ReviewWorkspace() {
         </section>
 
         {/* Right Panel: Accuracy, EvalGraph, Move Insight & MoveList */}
-        <aside className="flex max-h-[calc(100vh-52px)] flex-col bg-[#09090b]">
+        <aside className="flex flex-col bg-[#09090b] lg:max-h-[calc(100vh-52px)]">
           {/* Accuracy Header */}
           <div className="grid grid-cols-2 divide-x divide-zinc-800 border-b border-zinc-800">
             <div className="px-4 py-3">

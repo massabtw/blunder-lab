@@ -235,7 +235,6 @@ export function ChessBoard({
     const el = boardRef.current;
     if (!el) return;
 
-    setSelectedSquare(square);
     e.currentTarget.setPointerCapture(e.pointerId);
 
     setDragState({
@@ -256,7 +255,11 @@ export function ChessBoard({
       e.clientX - dragState.startX,
       e.clientY - dragState.startY
     );
-    const active = dragState.active || dist > 6;
+    const becomingActive = !dragState.active && dist > 6;
+    const active = dragState.active || becomingActive;
+    if (becomingActive) {
+      setSelectedSquare(dragState.from);
+    }
     setDragState((prev) =>
       prev
         ? {

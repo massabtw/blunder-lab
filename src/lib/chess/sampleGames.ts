@@ -8,7 +8,7 @@ export const SAMPLE_GAMES: NormalizedGame[] = [
     black: 'StockUser99',
     whiteElo: 1340,
     blackElo: 1365,
-    result: '0-1',
+    result: '1-0',
     timeControl: '600',
     opening: 'Abertura Italiana — Garfo Perdido',
     eco: 'C50',
@@ -19,14 +19,14 @@ export const SAMPLE_GAMES: NormalizedGame[] = [
 [Date "2026.11.14"]
 [White "Rafael_SP (Demo)"]
 [Black "StockUser99"]
-[Result "0-1"]
+[Result "1-0"]
 [WhiteElo "1340"]
 [BlackElo "1365"]
 [TimeControl "600"]
 [ECO "C50"]
 [Opening "Abertura Italiana"]
 
-1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. c3 Nf6 5. d4 exd4 6. cxd4 Bb4+ 7. Bd2 Bxd2+ 8. Nbxd2 d5 9. exd5 Nxd5 10. Qb3 Nce7 11. O-O O-O 12. Rfe1 c6 13. Ne4 Qb6 14. Qa3 Be6 15. Nc5 Nf5 16. Nxe6 fxe6 17. Rxe6 Nxd4 18. Bxd5 Nxf3+ 19. Bxf3 Rxf3 20. Qxf3 Rf8 21. Qe3 Qxb2 22. Rf1 Qxa2 23. Re7 Qd5 24. Qg3 Qd4 25. Rxb7 a5 26. Qc7 a4 27. Qxc6 a3 28. Qa6 Rxf2 29. Rxf2 Qxf2+ 30. Kxf2 a2 31. Qa8# 0-1`,
+1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. c3 Nf6 5. d4 exd4 6. cxd4 Bb4+ 7. Bd2 Bxd2+ 8. Nbxd2 d5 9. exd5 Nxd5 10. Qb3 Nce7 11. O-O O-O 12. Rfe1 c6 13. Ne4 Qb6 14. Qa3 Be6 15. Nc5 Nf5 16. Nxe6 fxe6 17. Rxe6 Nxd4 18. Bxd5 Nxf3+ 19. Bxf3 Rxf3 20. Qxf3 Rf8 21. Qe3 Qxb2 22. Rf1 Qxa2 23. Re7 Qd5 24. Qg3 Qd4 25. Rxb7 a5 26. Qc7 a4 27. Qxc6 a3 28. Qa6 Rxf2 29. Rxf2 Qxf2+ 30. Kxf2 a2 31. Qa8# 1-0`,
   },
   {
     id: 'demo-sicilian-hanging',

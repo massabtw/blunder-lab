@@ -192,6 +192,8 @@ export function ImportBar({
           {(activeTab === 'chesscom' || activeTab === 'lichess') && (
             <form onSubmit={handleRemoteSubmit} className="flex items-center gap-1.5">
               <input
+                id="remote-username"
+                name="username"
                 type="text"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
@@ -221,6 +223,8 @@ export function ImportBar({
           {filteredGames.length > 0 && activeTab !== 'pgn' && (
             <div className="relative">
               <select
+                id="game-selector"
+                name="gameId"
                 value={selectedGameId}
                 onChange={(e) => {
                   const found = filteredGames.find(
@@ -243,6 +247,8 @@ export function ImportBar({
           )}
 
           <select
+            id="engine-depth"
+            name="depth"
             value={depth}
             onChange={(e) => onDepthChange(Number(e.target.value))}
             disabled={isAnalyzing}
