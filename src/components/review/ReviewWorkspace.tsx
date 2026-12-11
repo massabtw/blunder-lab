@@ -36,6 +36,7 @@ import type {
 import { getStockfishClient } from '@/lib/engine/stockfishClient';
 import { CoachPanel } from '@/components/coach/CoachPanel';
 import { PuzzleTrainer } from '@/components/puzzles/PuzzleTrainer';
+import { AccuracySummary } from './AccuracySummary';
 import { EvalGraph } from './EvalGraph';
 import { GamesSidebar, type ImportTab } from './GamesSidebar';
 import { MoveList } from './MoveList';
@@ -683,52 +684,7 @@ export function ReviewWorkspace() {
 
         {/* Right Inspector: Accuracy, EvalGraph, Move Insight & MoveList */}
         <aside className="flex w-full shrink-0 flex-col border-t border-zinc-800 bg-[#09090b] lg:h-full lg:w-[390px] lg:overflow-hidden lg:border-l lg:border-t-0 xl:w-[416px]">
-          {/* Accuracy Header */}
-          <div className="grid grid-cols-2 divide-x divide-zinc-800 border-b border-zinc-800">
-            <div className="px-4 py-3">
-              <div className="flex items-center justify-between">
-                <span className="truncate text-xs font-medium text-zinc-300">
-                  {parsedGame.headers.white}
-                </span>
-                <span className="font-mono text-sm font-semibold tabular-nums text-zinc-100">
-                  {analysis ? `${analysis.whiteSummary.accuracy}%` : '—'}
-                </span>
-              </div>
-              <div className="mt-1.5 flex items-center gap-2 font-mono text-[10px] tabular-nums text-zinc-500">
-                <span className="text-red-400">
-                  {analysis ? analysis.whiteSummary.blunder : 0}??
-                </span>
-                <span className="text-amber-400">
-                  {analysis ? analysis.whiteSummary.mistake : 0}?
-                </span>
-                <span className="text-sky-400">
-                  {analysis ? analysis.whiteSummary.inaccuracy : 0}?!
-                </span>
-              </div>
-            </div>
-
-            <div className="px-4 py-3">
-              <div className="flex items-center justify-between">
-                <span className="truncate text-xs font-medium text-zinc-300">
-                  {parsedGame.headers.black}
-                </span>
-                <span className="font-mono text-sm font-semibold tabular-nums text-zinc-100">
-                  {analysis ? `${analysis.blackSummary.accuracy}%` : '—'}
-                </span>
-              </div>
-              <div className="mt-1.5 flex items-center gap-2 font-mono text-[10px] tabular-nums text-zinc-500">
-                <span className="text-red-400">
-                  {analysis ? analysis.blackSummary.blunder : 0}??
-                </span>
-                <span className="text-amber-400">
-                  {analysis ? analysis.blackSummary.mistake : 0}?
-                </span>
-                <span className="text-sky-400">
-                  {analysis ? analysis.blackSummary.inaccuracy : 0}?!
-                </span>
-              </div>
-            </div>
-          </div>
+          <AccuracySummary parsedGame={parsedGame} analysis={analysis} />
 
           {/* Eval Graph */}
           <EvalGraph

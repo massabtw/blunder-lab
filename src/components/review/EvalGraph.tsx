@@ -1,8 +1,12 @@
 'use client';
 
-import React, { useRef } from 'react';
+import React, { useRef, useState } from 'react';
 import { evalToWinProbWhite, formatEvalScore } from '@/lib/chess/accuracy';
-import type { AnalyzedMove, EngineEval } from '@/lib/chess/types';
+import type {
+  AnalyzedMove,
+  EngineEval,
+  MoveClassification,
+} from '@/lib/chess/types';
 
 interface EvalGraphProps {
   positions: EngineEval[];
@@ -12,8 +16,24 @@ interface EvalGraphProps {
 }
 
 const WIDTH = 600;
-const HEIGHT = 112;
+const HEIGHT = 116;
 const MID_Y = HEIGHT / 2;
+
+const CLASSIFICATION_TEXT: Record<MoveClassification, string> = {
+  best: 'Melhor',
+  good: 'Bom',
+  inaccuracy: 'Imprecisão',
+  mistake: 'Erro',
+  blunder: 'Blunder',
+};
+
+const CLASSIFICATION_DOT_COLOR: Record<MoveClassification, string> = {
+  best: 'text-emerald-400',
+  good: 'text-zinc-400',
+  inaccuracy: 'text-sky-400',
+  mistake: 'text-amber-400',
+  blunder: 'text-red-400',
+};
 
 export function EvalGraph({
   positions,
@@ -22,11 +42,13 @@ export function EvalGraph({
   onSelectPly,
 }: EvalGraphProps) {
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const [hoverPly, setHoverPly] = useState<number | null>(null);
 
   if (positions.length < 2) {
     return (
-      <div className="flex h-28 items-center justify-center border-b border-zinc-800 bg-zinc-950/60 px-4 text-xs text-zinc-500">
-        Clique em <span className="mx-1 font-medium text-zinc-300">Analisar</span> para gerar o gráfico de avaliação Stockfish.
+      <div className="flex h-28 items-center justify-center border-b border-zinc-800 bg-zinc-950/60 px-4 text-center text-xs text-zinc-500">
+        Clique em <span className="mx-1 font-medium text-zinc-300">Analisar</span>{' '}
+        para gerar o gráfico interativo de avaliação.
       </div>
     );
   }
@@ -35,7 +57,7 @@ export function EvalGraph({
   const points = positions.map((pos, idx) => {
     const win = evalToWinProbWhite(pos); // 0..100
     const x = maxIdx === 0 ? 0 : (idx / maxIdx) * WIDTH;
-    const y = HEIGHT - (win / 100) * (HEIGHT - 12) - 6;
+    const y = HEIGHT - (win / 100) * (HEIGHT - 14) - 7;
     return { x, y, idx, win, pos };
   });
 
@@ -46,130 +68,201 @@ export function EvalGraph({
   const areaPath = `${linePath} L ${WIDTH} ${MID_Y} L 0 ${MID_Y} Z`;
 
   const currentPoint = points[Math.min(currentPly, points.length - 1)];
+  const hoveredPoint =
+    hoverPly !== null ? points[Math.min(hoverPly, points.length - 1)] : null;
+  const hoveredMove =
+    hoverPly !== null && hoverPly > 0 ? moves[hoverPly - 1] ?? null : null;
 
-  function handleClick(e: React.MouseEvent<SVGSVGElement>) {
+  function getPlyFromMouse(e: React.MouseEvent<SVGSVGElement>): number {
     const el = svgRef.current;
-    if (!el) return;
+    if (!el) return 0;
     const rect = el.getBoundingClientRect();
     const ratio = Math.max(
       0,
       Math.min(1, (e.clientX - rect.left) / rect.width)
     );
-    const targetPly = Math.round(ratio * maxIdx);
-    onSelectPly(targetPly);
+    return Math.round(ratio * maxIdx);
   }
 
+  const tooltipLeftPct = hoveredPoint
+    ? Math.max(12, Math.min(88, (hoveredPoint.x / WIDTH) * 100))
+    : 50;
+
   return (
-    <div className="border-b border-zinc-800 bg-[#0c0c0f] px-3 py-2">
-      <div className="mb-1 flex items-center justify-between text-[10px] font-medium uppercase tracking-wider text-zinc-500">
-        <span>Vantagem (Brancas ↑ / Pretas ↓)</span>
+    <div className="relative border-b border-zinc-800 bg-[#0b0b0f] px-3 py-2.5">
+      <div className="mb-1.5 flex items-center justify-between text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+        <span>Vantagem · Brancas ↑ / Pretas ↓</span>
         <span className="font-mono tabular-nums text-zinc-300">
           {currentPoint ? formatEvalScore(currentPoint.pos) : '0.0'}
         </span>
       </div>
 
-      <svg
-        ref={svgRef}
-        viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-        onClick={handleClick}
-        className="h-24 w-full cursor-pointer overflow-visible rounded border border-zinc-800/80 bg-zinc-950"
-        role="img"
-        aria-label="Gráfico de avaliação da partida"
-      >
-        <defs>
-          <clipPath id="white-above-mid">
-            <rect x="0" y="0" width={WIDTH} height={MID_Y} />
-          </clipPath>
-          <clipPath id="black-below-mid">
-            <rect x="0" y={MID_Y} width={WIDTH} height={MID_Y} />
-          </clipPath>
-        </defs>
+      <div className="relative">
+        <svg
+          ref={svgRef}
+          viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+          onClick={(e) => onSelectPly(getPlyFromMouse(e))}
+          onMouseMove={(e) => setHoverPly(getPlyFromMouse(e))}
+          onMouseLeave={() => setHoverPly(null)}
+          className="h-24 w-full cursor-pointer overflow-visible rounded-md border border-zinc-800/80 bg-zinc-950"
+          role="img"
+          aria-label="Gráfico de avaliação da partida"
+        >
+          <defs>
+            <linearGradient id="white-grad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#f4f4f5" stopOpacity="0.42" />
+              <stop offset="100%" stopColor="#f4f4f5" stopOpacity="0.06" />
+            </linearGradient>
+            <linearGradient id="black-grad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#52525b" stopOpacity="0.12" />
+              <stop offset="100%" stopColor="#52525b" stopOpacity="0.48" />
+            </linearGradient>
+            <clipPath id="white-above-mid">
+              <rect x="0" y="0" width={WIDTH} height={MID_Y} />
+            </clipPath>
+            <clipPath id="black-below-mid">
+              <rect x="0" y={MID_Y} width={WIDTH} height={MID_Y} />
+            </clipPath>
+          </defs>
 
-        {/* Center 0.0 line */}
-        <line
-          x1="0"
-          y1={MID_Y}
-          x2={WIDTH}
-          y2={MID_Y}
-          stroke="#27272a"
-          strokeDasharray="3 3"
-          strokeWidth="1"
-        />
-
-        {/* White advantage fill */}
-        <path
-          d={areaPath}
-          fill="#e4e4e7"
-          fillOpacity="0.22"
-          clipPath="url(#white-above-mid)"
-        />
-
-        {/* Black advantage fill */}
-        <path
-          d={areaPath}
-          fill="#52525b"
-          fillOpacity="0.35"
-          clipPath="url(#black-below-mid)"
-        />
-
-        {/* Main evaluation curve */}
-        <path
-          d={linePath}
-          fill="none"
-          stroke="#e4e4e7"
-          strokeWidth="1.6"
-          strokeLinejoin="round"
-        />
-
-        {/* Current ply cursor */}
-        {currentPoint && (
+          {/* Center 0.0 reference line */}
           <line
-            x1={currentPoint.x}
-            y1="0"
-            x2={currentPoint.x}
-            y2={HEIGHT}
-            stroke="#10b981"
-            strokeWidth="1.4"
-            strokeOpacity="0.85"
+            x1="0"
+            y1={MID_Y}
+            x2={WIDTH}
+            y2={MID_Y}
+            stroke="#27272a"
+            strokeDasharray="4 3"
+            strokeWidth="1"
           />
-        )}
 
-        {/* Blunder and Mistake markers */}
-        {moves.map((m) => {
-          if (m.classification !== 'blunder' && m.classification !== 'mistake') {
-            return null;
-          }
-          const pt = points[m.ply];
-          if (!pt) return null;
-          const color =
-            m.classification === 'blunder' ? '#ef4444' : '#f59e0b';
-          return (
+          {/* White & Black gradient area fills */}
+          <path
+            d={areaPath}
+            fill="url(#white-grad)"
+            clipPath="url(#white-above-mid)"
+          />
+          <path
+            d={areaPath}
+            fill="url(#black-grad)"
+            clipPath="url(#black-below-mid)"
+          />
+
+          {/* Evaluation curve */}
+          <path
+            d={linePath}
+            fill="none"
+            stroke="#e4e4e7"
+            strokeWidth="1.6"
+            strokeLinejoin="round"
+          />
+
+          {/* Hover vertical guide */}
+          {hoveredPoint && (
+            <line
+              x1={hoveredPoint.x}
+              y1="0"
+              x2={hoveredPoint.x}
+              y2={HEIGHT}
+              stroke="#71717a"
+              strokeDasharray="2 2"
+              strokeWidth="1"
+            />
+          )}
+
+          {/* Current ply cursor */}
+          {currentPoint && (
+            <line
+              x1={currentPoint.x}
+              y1="0"
+              x2={currentPoint.x}
+              y2={HEIGHT}
+              stroke="#10b981"
+              strokeWidth="1.5"
+              strokeOpacity="0.9"
+            />
+          )}
+
+          {/* Blunder and Mistake markers */}
+          {moves.map((m) => {
+            if (
+              m.classification !== 'blunder' &&
+              m.classification !== 'mistake'
+            ) {
+              return null;
+            }
+            const pt = points[m.ply];
+            if (!pt) return null;
+            const color =
+              m.classification === 'blunder' ? '#ef4444' : '#f59e0b';
+            return (
+              <circle
+                key={m.ply}
+                cx={pt.x}
+                cy={pt.y}
+                r={currentPly === m.ply || hoverPly === m.ply ? 4.8 : 3.1}
+                fill={color}
+                stroke="#09090b"
+                strokeWidth="1.2"
+              />
+            );
+          })}
+
+          {/* Hovered point highlight */}
+          {hoveredPoint && (
             <circle
-              key={m.ply}
-              cx={pt.x}
-              cy={pt.y}
-              r={currentPly === m.ply ? 4.5 : 3.2}
-              fill={color}
+              cx={hoveredPoint.x}
+              cy={hoveredPoint.y}
+              r="3.6"
+              fill="#f4f4f5"
               stroke="#09090b"
               strokeWidth="1.2"
-            >
-              <title>{`${m.moveNumber}${m.color === 'w' ? '.' : '...'} ${m.san} (${m.classification})`}</title>
-            </circle>
-          );
-        })}
+            />
+          )}
 
-        {/* Active ply dot */}
-        {currentPoint && (
-          <circle
-            cx={currentPoint.x}
-            cy={currentPoint.y}
-            r="3.5"
-            fill="#10b981"
-            stroke="#09090b"
-            strokeWidth="1.2"
-          />
+          {/* Active ply dot */}
+          {currentPoint && (
+            <circle
+              cx={currentPoint.x}
+              cy={currentPoint.y}
+              r="3.8"
+              fill="#10b981"
+              stroke="#09090b"
+              strokeWidth="1.3"
+            />
+          )}
+        </svg>
+
+        {/* Interactive Hover Tooltip */}
+        {hoveredPoint && (
+          <div
+            style={{ left: `${tooltipLeftPct}%` }}
+            className="pointer-events-none absolute -top-8 z-20 -translate-x-1/2 whitespace-nowrap rounded-md border border-zinc-700 bg-zinc-900/95 px-2 py-1 font-mono text-[10px] shadow-lg"
+          >
+            <span className="text-zinc-200">
+              {hoveredMove
+                ? `${hoveredMove.moveNumber}${hoveredMove.color === 'w' ? '.' : '...'} ${hoveredMove.san}`
+                : 'Início'}
+            </span>
+            <span className="mx-1.5 text-zinc-600">·</span>
+            <span className="font-semibold text-zinc-100">
+              {formatEvalScore(hoveredPoint.pos)}
+            </span>
+            {hoveredMove && (
+              <>
+                <span className="mx-1.5 text-zinc-600">·</span>
+                <span
+                  className={
+                    CLASSIFICATION_DOT_COLOR[hoveredMove.classification]
+                  }
+                >
+                  {CLASSIFICATION_TEXT[hoveredMove.classification]}
+                </span>
+              </>
+            )}
+          </div>
         )}
-      </svg>
+      </div>
     </div>
   );
 }

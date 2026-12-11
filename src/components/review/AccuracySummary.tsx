@@ -1,0 +1,111 @@
+'use client';
+
+import React from 'react';
+import type { GameAnalysis, ParsedGame, SideSummary } from '@/lib/chess/types';
+
+interface AccuracySummaryProps {
+  parsedGame: ParsedGame;
+  analysis: GameAnalysis | null;
+}
+
+function PlayerAccuracyCard({
+  name,
+  side,
+  summary,
+}: {
+  name: string;
+  side: 'w' | 'b';
+  summary: SideSummary | null;
+}) {
+  const accuracy = summary ? summary.accuracy : 0;
+  const barColor =
+    accuracy >= 90
+      ? 'bg-emerald-400'
+      : accuracy >= 75
+        ? 'bg-sky-400'
+        : accuracy >= 60
+          ? 'bg-amber-400'
+          : 'bg-red-400';
+
+  return (
+    <div className="px-3.5 py-3">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span
+            className={`h-2.5 w-2.5 shrink-0 rounded-full border border-zinc-600 ${
+              side === 'w' ? 'bg-zinc-100' : 'bg-zinc-900'
+            }`}
+          />
+          <span className="truncate text-xs font-medium text-zinc-200">
+            {name}
+          </span>
+        </div>
+        <span className="font-mono text-sm font-semibold tabular-nums text-zinc-100">
+          {summary ? `${summary.accuracy.toFixed(1)}%` : '—'}
+        </span>
+      </div>
+
+      {/* Subtle progress bar */}
+      <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-zinc-900">
+        <div
+          className={`h-full rounded-full transition-all duration-500 ease-out ${
+            summary ? barColor : 'bg-zinc-800'
+          }`}
+          style={{ width: `${summary ? Math.max(4, accuracy) : 0}%` }}
+        />
+      </div>
+
+      {/* Classification pills */}
+      <div className="mt-2 grid grid-cols-4 gap-1 font-mono text-[10px] tabular-nums">
+        <span
+          title="Melhores lances"
+          className="flex items-center justify-center gap-0.5 rounded border border-emerald-500/20 bg-emerald-500/5 py-0.5 text-emerald-400"
+        >
+          <span>★</span>
+          <span>{summary ? summary.best : 0}</span>
+        </span>
+        <span
+          title="Imprecisões"
+          className="flex items-center justify-center gap-0.5 rounded border border-sky-500/20 bg-sky-500/5 py-0.5 text-sky-400"
+        >
+          <span>{summary ? summary.inaccuracy : 0}</span>
+          <span className="opacity-75">?!</span>
+        </span>
+        <span
+          title="Erros"
+          className="flex items-center justify-center gap-0.5 rounded border border-amber-500/20 bg-amber-500/5 py-0.5 text-amber-400"
+        >
+          <span>{summary ? summary.mistake : 0}</span>
+          <span className="opacity-75">?</span>
+        </span>
+        <span
+          title="Blunders"
+          className="flex items-center justify-center gap-0.5 rounded border border-red-500/20 bg-red-500/5 py-0.5 text-red-400"
+        >
+          <span>{summary ? summary.blunder : 0}</span>
+          <span className="opacity-75">??</span>
+        </span>
+      </div>
+    </div>
+  );
+}
+
+export function AccuracySummary({
+  parsedGame,
+  analysis,
+}: AccuracySummaryProps) {
+  return (
+    <div className="grid grid-cols-2 divide-x divide-zinc-800 border-b border-zinc-800 bg-[#09090b]">
+      <PlayerAccuracyCard
+        name={parsedGame.headers.white}
+        side="w"
+        summary={analysis?.whiteSummary ?? null}
+      />
+      <PlayerAccuracyCard
+        name={parsedGame.headers.black}
+        side="b"
+        summary={analysis?.blackSummary ?? null}
+      />
+    </div>
+  );
+}
