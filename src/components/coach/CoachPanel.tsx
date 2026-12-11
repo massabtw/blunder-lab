@@ -2,17 +2,31 @@
 
 import React, { useRef, useState } from 'react';
 import { Loader2, Sparkles } from 'lucide-react';
-import type { CoachRequest, CoachResponse } from '@/lib/chess/types';
+import type {
+  CoachRequest,
+  CoachResponse,
+  MoveClassification,
+} from '@/lib/chess/types';
 
 interface CoachPanelProps {
   cacheKey: string;
   request: CoachRequest | null;
+  severity?: MoveClassification;
   buttonLabel?: string;
 }
+
+const SEVERITY_ACCENT: Record<MoveClassification, string> = {
+  best: 'border-emerald-500/30',
+  good: 'border-zinc-800',
+  inaccuracy: 'border-sky-500/30',
+  mistake: 'border-amber-500/35',
+  blunder: 'border-red-500/35',
+};
 
 export function CoachPanel({
   cacheKey,
   request,
+  severity = 'mistake',
   buttonLabel = 'Explicar com Coach',
 }: CoachPanelProps) {
   const [cache, setCache] = useState<Record<string, CoachResponse>>({});
@@ -66,7 +80,7 @@ export function CoachPanel({
             type="button"
             onClick={handleExplain}
             disabled={isLoading}
-            className="inline-flex items-center gap-1.5 rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-xs font-medium text-zinc-200 transition hover:border-emerald-500/50 hover:bg-zinc-800 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-md border border-zinc-700/80 bg-zinc-900 px-2.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-emerald-500/50 hover:bg-zinc-800 disabled:opacity-50"
           >
             {isLoading ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-400" />
@@ -78,7 +92,9 @@ export function CoachPanel({
           {error && <span className="text-[11px] text-red-400">{error}</span>}
         </div>
       ) : (
-        <div className="rounded border border-zinc-800 bg-zinc-950/90 p-2.5 text-xs leading-relaxed text-zinc-300">
+        <div
+          className={`rounded-md border bg-zinc-950/90 p-2.5 text-xs leading-relaxed text-zinc-300 ${SEVERITY_ACCENT[severity]}`}
+        >
           <div className="mb-1.5 flex items-center justify-between">
             <span className="inline-flex items-center gap-1 text-[10px] font-medium uppercase tracking-wider text-emerald-400">
               <Sparkles className="h-3 w-3" />

@@ -72,15 +72,20 @@ export function MoveList({
         ref={isActive ? activeRef : undefined}
         type="button"
         onClick={() => onSelectPly(move.ply)}
-        className={`flex w-full items-center justify-between rounded-sm px-2 py-1 text-left font-mono text-xs tabular-nums transition ${
+        className={`relative flex w-full items-center justify-between rounded px-2 py-1 text-left font-mono text-xs tabular-nums transition ${
           isActive
-            ? 'bg-emerald-500/15 text-emerald-200 ring-1 ring-inset ring-emerald-500/40'
-            : 'text-zinc-200 hover:bg-zinc-900'
+            ? 'bg-emerald-500/12 text-emerald-200'
+            : 'text-zinc-200 hover:bg-zinc-900/90'
         }`}
       >
-        <span>{move.san}</span>
+        {isActive && (
+          <span className="absolute inset-y-1 left-0 w-[2px] rounded-r bg-emerald-400" />
+        )}
+        <span className={isActive ? 'pl-1 font-semibold' : ''}>{move.san}</span>
         {badge && badge.symbol && (
-          <span className={`ml-1.5 text-[11px] font-semibold ${badge.className}`}>
+          <span
+            className={`ml-1.5 inline-flex min-w-[16px] justify-end text-[11px] font-bold ${badge.className}`}
+          >
             {badge.symbol}
           </span>
         )}
@@ -89,20 +94,33 @@ export function MoveList({
   };
 
   return (
-    <div className="flex-1 overflow-y-auto px-2 py-2">
-      <div className="space-y-0.5">
-        {pairs.map((pair) => (
-          <div
-            key={pair.moveNumber}
-            className="grid grid-cols-[36px_1fr_1fr] items-center gap-1"
-          >
-            <span className="px-1 font-mono text-[11px] tabular-nums text-zinc-500">
-              {pair.moveNumber}.
-            </span>
-            <div>{pair.white ? renderMoveButton(pair.white) : null}</div>
-            <div>{pair.black ? renderMoveButton(pair.black) : null}</div>
-          </div>
-        ))}
+    <div className="flex min-h-[220px] flex-1 flex-col overflow-hidden">
+      {/* Rigid 3-col column header */}
+      <div className="grid grid-cols-[40px_minmax(0,1fr)_minmax(0,1fr)] items-center gap-1 border-b border-zinc-800/80 bg-zinc-950/60 px-3 py-1.5 text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+        <span>#</span>
+        <span>Brancas</span>
+        <span>Pretas</span>
+      </div>
+
+      <div className="flex-1 overflow-y-auto px-2 py-1.5">
+        <div className="space-y-0.5">
+          {pairs.map((pair) => (
+            <div
+              key={pair.moveNumber}
+              className="grid grid-cols-[40px_minmax(0,1fr)_minmax(0,1fr)] items-center gap-1 rounded hover:bg-zinc-950/50"
+            >
+              <span className="px-1.5 font-mono text-[11px] tabular-nums text-zinc-500">
+                {pair.moveNumber}.
+              </span>
+              <div className="min-w-0">
+                {pair.white ? renderMoveButton(pair.white) : null}
+              </div>
+              <div className="min-w-0">
+                {pair.black ? renderMoveButton(pair.black) : null}
+              </div>
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   );
