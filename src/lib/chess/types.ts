@@ -84,6 +84,8 @@ export interface AnalyzedMove extends ParsedMove {
   winProbBefore: number;
   winProbAfter: number;
   winDrop: number;
+  cpLoss: number;
+  isForced: boolean;
   accuracy: number;
   classification: MoveClassification;
 }

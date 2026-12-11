@@ -1,3 +1,4 @@
+import { Chess } from 'chess.js';
 import type {
   AnalyzedMove,
   ColorSide,
@@ -10,13 +11,17 @@ import type {
 
 const WIN_PROB_K = 0.00368208;
 
+function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
 /**
  * Lichess centipawn-to-win-probability formula in [0, 100] from White's perspective.
  */
 export function cpToWinProbWhite(cp: number): number {
-  const clamped = Math.max(-4000, Math.min(4000, cp));
+  const clamped = clamp(cp, -4000, 4000);
   const raw = 50 + 50 * (2 / (1 + Math.exp(-WIN_PROB_K * clamped)) - 1);
-  return Math.max(0, Math.min(100, raw));
+  return clamp(raw, 0, 100);
 }
 
 export function evalToWinProbWhite(
@@ -41,6 +46,28 @@ export function winProbForSide(
 }
 
 /**
+ * Normalizes an engine eval into centipawns from the moving side's perspective.
+ * Mate scores are mapped high enough that delaying or allowing mate yields positive cpLoss.
+ */
+export function evalToSideCp(
+  evalData: Pick<EngineEval, 'cp' | 'mate'>,
+  side: ColorSide
+): number {
+  const sign = side === 'w' ? 1 : -1;
+  if (evalData.mate !== null && evalData.mate !== 0) {
+    const whiteMateCp =
+      evalData.mate > 0
+        ? 4000 - Math.min(20, evalData.mate) * 100
+        : -4000 + Math.min(20, Math.abs(evalData.mate)) * 100;
+    return whiteMateCp * sign;
+  }
+  if (evalData.cp !== null) {
+    return evalData.cp * sign;
+  }
+  return 0;
+}
+
+/**
  * Evaluates a score on a capped [-10, +10] pawn scale for visual graphing/bars.
  */
 export function evalToDisplayPawns(
@@ -50,7 +77,7 @@ export function evalToDisplayPawns(
     return evalData.mate > 0 ? 10 : -10;
   }
   if (evalData.cp !== null) {
-    return Math.max(-10, Math.min(10, evalData.cp / 100));
+    return clamp(evalData.cp / 100, -10, 10);
   }
   return 0;
 }
@@ -79,14 +106,78 @@ export function classifyMove(
   return 'blunder';
 }
 
-export function moveAccuracy(winDrop: number): number {
-  const drop = Math.max(0, winDrop);
-  const raw = 103.1668 * Math.exp(-0.04354 * drop) - 3.1669;
-  return Math.max(0, Math.min(100, raw));
+export function moveAccuracy(
+  winDrop: number,
+  options?: {
+    winProbBefore?: number;
+    cpLoss?: number;
+    isBestMove?: boolean;
+  }
+): number {
+  let effectiveDrop = Math.max(0, winDrop);
+
+  // In already-decided positions (<= 1.5% or >= 98.5%), penalize hanging pieces or delaying mate
+  // instead of rewarding 100% simply because winProb stayed pinned near 0% or 100%.
+  if (options && !options.isBestMove) {
+    const wpBefore = options.winProbBefore ?? 50;
+    const cpLoss = options.cpLoss ?? 0;
+    const isDecided = wpBefore <= 1.5 || wpBefore >= 98.5;
+    if (isDecided && cpLoss > 100 && effectiveDrop < 2) {
+      const cappedCp = Math.min(cpLoss, 600);
+      effectiveDrop = Math.max(effectiveDrop, cappedCp / 20);
+    }
+  }
+
+  const raw = 103.1668 * Math.exp(-0.04354 * effectiveDrop) - 3.1669;
+  return clamp(raw, 0, 100);
 }
 
-function summarizeSide(moves: AnalyzedMove[], side: ColorSide): SideSummary {
-  const sideMoves = moves.filter((m) => m.color === side);
+function isForcedMovePosition(fenBefore: string): boolean {
+  try {
+    const chess = new Chess(fenBefore);
+    return chess.moves().length === 1;
+  } catch {
+    return false;
+  }
+}
+
+function computeVolatilityWeights(
+  positions: EngineEval[],
+  totalPlies: number
+): number[] {
+  const winProbs = positions.map((p) => evalToWinProbWhite(p));
+  const windowSize = clamp(Math.round(totalPlies / 10), 2, 8);
+  const halfBefore = Math.floor(windowSize / 2);
+  const halfAfter = windowSize - halfBefore;
+
+  const weights: number[] = [];
+  for (let i = 0; i < totalPlies; i += 1) {
+    const start = Math.max(0, i - halfBefore);
+    const end = Math.min(winProbs.length - 1, i + halfAfter);
+    const slice = winProbs.slice(start, end + 1);
+    if (slice.length <= 1) {
+      weights.push(0.5);
+      continue;
+    }
+    const mean = slice.reduce((acc, v) => acc + v, 0) / slice.length;
+    const variance =
+      slice.reduce((acc, v) => acc + (v - mean) * (v - mean), 0) /
+      slice.length;
+    const stdDev = Math.sqrt(variance);
+    weights.push(clamp(stdDev, 0.5, 12));
+  }
+  return weights;
+}
+
+function summarizeSide(
+  moves: AnalyzedMove[],
+  weights: number[],
+  side: ColorSide
+): SideSummary {
+  const sideEntries = moves
+    .map((m, idx) => ({ move: m, weight: weights[idx] ?? 1 }))
+    .filter(({ move }) => move.color === side);
+
   const summary: SideSummary = {
     accuracy: 100,
     best: 0,
@@ -94,17 +185,46 @@ function summarizeSide(moves: AnalyzedMove[], side: ColorSide): SideSummary {
     inaccuracy: 0,
     mistake: 0,
     blunder: 0,
-    totalMoves: sideMoves.length,
+    totalMoves: sideEntries.length,
   };
 
-  if (sideMoves.length === 0) return summary;
+  if (sideEntries.length === 0) return summary;
 
-  let accSum = 0;
-  for (const m of sideMoves) {
-    summary[m.classification] += 1;
-    accSum += m.accuracy;
+  for (const { move } of sideEntries) {
+    summary[move.classification] += 1;
   }
-  summary.accuracy = Number((accSum / sideMoves.length).toFixed(1));
+
+  const nonForced = sideEntries.filter(({ move }) => !move.isForced);
+  const pool = nonForced.length > 0 ? nonForced : sideEntries;
+
+  let weightedAccSum = 0;
+  let weightSum = 0;
+  for (const { move, weight } of pool) {
+    weightedAccSum += move.accuracy * weight;
+    weightSum += weight;
+  }
+  const weightedMean =
+    weightSum > 0 ? weightedAccSum / weightSum : 100;
+
+  const harmonicPool = pool.filter(({ move }) => {
+    const isUnchangedGarbageTime =
+      move.winProbBefore <= 1 &&
+      move.winProbAfter <= 1 &&
+      move.cpLoss <= 100 &&
+      move.winDrop <= 1;
+    return !isUnchangedGarbageTime;
+  });
+  const finalHarmonicPool = harmonicPool.length > 0 ? harmonicPool : pool;
+
+  const reciprocalSum = finalHarmonicPool.reduce(
+    (sum, { move }) => sum + 1 / Math.max(move.accuracy, 1),
+    0
+  );
+  const harmonicMean =
+    reciprocalSum > 0 ? finalHarmonicPool.length / reciprocalSum : weightedMean;
+
+  const combined = clamp((weightedMean + harmonicMean) / 2, 0, 100);
+  summary.accuracy = Number(combined.toFixed(1));
   return summary;
 }
 
@@ -124,6 +244,8 @@ export function buildGameAnalysis(
     );
   }
 
+  const weights = computeVolatilityWeights(positions, parsed.moves.length);
+
   const analyzedMoves: AnalyzedMove[] = parsed.moves.map((move, index) => {
     const evalBefore = positions[index];
     const evalAfter = positions[index + 1];
@@ -135,10 +257,22 @@ export function buildGameAnalysis(
     const winProbAfter = winProbForSide(whiteWinAfter, move.color);
     const winDrop = Math.max(0, winProbBefore - winProbAfter);
 
+    const sideCpBefore = evalToSideCp(evalBefore, move.color);
+    const sideCpAfter = evalToSideCp(evalAfter, move.color);
+    const cpLoss = Math.max(0, sideCpBefore - sideCpAfter);
+
+    const isForced = isForcedMovePosition(move.fenBefore);
     const isBestMove =
       move.uci.toLowerCase() === evalBefore.bestMoveUci.toLowerCase();
+
     const classification = classifyMove(winDrop, isBestMove);
-    const accuracy = Number(moveAccuracy(winDrop).toFixed(1));
+    const accuracy = Number(
+      moveAccuracy(winDrop, {
+        winProbBefore,
+        cpLoss,
+        isBestMove,
+      }).toFixed(1)
+    );
 
     return {
       ...move,
@@ -147,6 +281,8 @@ export function buildGameAnalysis(
       winProbBefore,
       winProbAfter,
       winDrop: Number(winDrop.toFixed(1)),
+      cpLoss: Math.round(cpLoss),
+      isForced,
       accuracy,
       classification,
     };
@@ -157,7 +293,7 @@ export function buildGameAnalysis(
     depth,
     moves: analyzedMoves,
     positions,
-    whiteSummary: summarizeSide(analyzedMoves, 'w'),
-    blackSummary: summarizeSide(analyzedMoves, 'b'),
+    whiteSummary: summarizeSide(analyzedMoves, weights, 'w'),
+    blackSummary: summarizeSide(analyzedMoves, weights, 'b'),
   };
 }
