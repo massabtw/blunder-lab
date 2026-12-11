@@ -13,9 +13,6 @@ export function EvalBar({ evaluation, orientation }: EvalBarProps) {
   const whitePct = evaluation ? evalToWinProbWhite(evaluation) : 50;
   const label = evaluation ? formatEvalScore(evaluation) : '0.0';
   const whiteIsWinning = whitePct >= 50;
-
-  // When White is at the bottom (orientation === 'w'), White fills from bottom up.
-  // When Black is at the bottom (orientation === 'b'), White fills from top down.
   const whiteHeight = `${Math.max(4, Math.min(96, whitePct)).toFixed(1)}%`;
 
   const labelAtBottom =
@@ -24,7 +21,7 @@ export function EvalBar({ evaluation, orientation }: EvalBarProps) {
 
   return (
     <div
-      className="relative flex h-full w-7 shrink-0 select-none flex-col overflow-hidden rounded border border-zinc-800 bg-zinc-900"
+      className="relative flex h-full w-6 shrink-0 select-none flex-col overflow-hidden rounded-md border border-zinc-800 bg-zinc-900 shadow-inner"
       title={`Avaliação do motor: ${label}`}
       aria-label={`Barra de avaliação ${label}`}
     >
@@ -46,13 +43,13 @@ export function EvalBar({ evaluation, orientation }: EvalBarProps) {
         </>
       )}
 
-      {/* Center equality tick */}
-      <div className="pointer-events-none absolute inset-x-0 top-1/2 h-px bg-zinc-500/40" />
+      {/* Center equality marker */}
+      <div className="pointer-events-none absolute inset-x-0 top-1/2 h-[1.5px] bg-zinc-500/50" />
 
       <span
-        className={`pointer-events-none absolute inset-x-0 text-center font-mono text-[10px] font-semibold leading-none tabular-nums ${
+        className={`pointer-events-none absolute inset-x-0 text-center font-mono text-[9px] font-bold leading-none tracking-tighter tabular-nums ${
           labelAtBottom ? 'bottom-1.5' : 'top-1.5'
-        } ${whiteIsWinning ? 'text-zinc-950' : 'text-zinc-200'}`}
+        } ${whiteIsWinning ? 'text-zinc-950' : 'text-zinc-100'}`}
       >
         {label}
       </span>

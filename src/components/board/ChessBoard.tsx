@@ -2,17 +2,30 @@
 
 import React, { useMemo, useRef, useState } from 'react';
 import { Chess, type Square } from 'chess.js';
-import type { ColorSide } from '@/lib/chess/types';
+import type { ColorSide, MoveClassification } from '@/lib/chess/types';
 import { ArrowOverlay, type BoardArrow } from './ArrowOverlay';
+import { BOARD_THEMES, type BoardThemeId } from './boardThemes';
 import { PieceSvg, type PieceType } from './pieces';
 
 export type SquareHighlightKind = 'selected' | 'error' | 'best' | 'hint';
 
+const MOVE_BADGE_STYLES: Record<
+  Exclude<MoveClassification, 'good'>,
+  { symbol: string; bg: string; text: string }
+> = {
+  best: { symbol: '★', bg: '#10b981', text: '#052e16' },
+  inaccuracy: { symbol: '?!', bg: '#38bdf8', text: '#082f49' },
+  mistake: { symbol: '?', bg: '#f59e0b', text: '#451a03' },
+  blunder: { symbol: '??', bg: '#ef4444', text: '#fef2f2' },
+};
+
 export interface ChessBoardProps {
   fen: string;
   orientation?: ColorSide;
+  theme?: BoardThemeId;
   interactive?: boolean;
   lastMove?: { from: string; to: string } | null;
+  moveBadge?: { square: string; classification: MoveClassification } | null;
   arrows?: BoardArrow[];
   highlightedSquares?: Record<string, SquareHighlightKind>;
   onMove?: (move: {
@@ -46,12 +59,15 @@ interface PendingPromotion {
 export function ChessBoard({
   fen,
   orientation = 'w',
+  theme = 'walnut',
   interactive = true,
   lastMove = null,
+  moveBadge = null,
   arrows = [],
   highlightedSquares = {},
   onMove,
 }: ChessBoardProps) {
+  const palette = BOARD_THEMES[theme] ?? BOARD_THEMES.walnut;
   const boardRef = useRef<HTMLDivElement | null>(null);
   const [selectionState, setSelectionState] = useState<{
     fen: string;
@@ -289,7 +305,7 @@ export function ChessBoard({
   }
 
   return (
-    <div className="relative aspect-square w-full select-none overflow-hidden rounded border border-zinc-800 bg-zinc-950 shadow-2xl">
+    <div className="relative aspect-square w-full select-none overflow-hidden rounded-lg border border-zinc-800 bg-zinc-950 shadow-[0_20px_50px_rgba(0,0,0,0.65)]">
       <div
         ref={boardRef}
         className="relative grid h-full w-full grid-cols-8 grid-rows-8"
@@ -305,20 +321,28 @@ export function ChessBoard({
           const legal = legalTargets.get(square);
           const isDraggedOrigin = dragState?.active && dragState.from === square;
 
-          let bgClass = isLight ? 'bg-[#cacad2]' : 'bg-[#565664]';
+          let bgColor = isLight ? palette.light : palette.dark;
           if (isLastMove) {
-            bgClass = isLight ? 'bg-[#d4c98b]' : 'bg-[#8a7d42]';
+            bgColor = isLight ? palette.lastMoveLight : palette.lastMoveDark;
           }
           if (isSelected) {
-            bgClass = isLight ? 'bg-[#94b89f]' : 'bg-[#41785a]';
+            bgColor = isLight ? palette.selectedLight : palette.selectedDark;
           }
           if (highlightKind === 'error') {
-            bgClass = isLight ? 'bg-[#e39c9c]' : 'bg-[#8f3535]';
+            bgColor = isLight ? '#e59999' : '#963838';
           } else if (highlightKind === 'best') {
-            bgClass = isLight ? 'bg-[#8ed3b5]' : 'bg-[#1d7553]';
+            bgColor = isLight ? '#8dd4b5' : '#1e7855';
           } else if (highlightKind === 'hint') {
-            bgClass = isLight ? 'bg-[#e7c47d]' : 'bg-[#946c22]';
+            bgColor = isLight ? '#ebd088' : '#9b7325';
           }
+
+          const coordColor = isLight ? palette.lightCoord : palette.darkCoord;
+          const badgeData =
+            moveBadge &&
+            moveBadge.square === square &&
+            moveBadge.classification !== 'good'
+              ? MOVE_BADGE_STYLES[moveBadge.classification]
+              : null;
 
           return (
             <button
@@ -329,7 +353,8 @@ export function ChessBoard({
               onPointerDown={(e) => handlePointerDown(e, square)}
               onPointerMove={handlePointerMove}
               onPointerUp={handlePointerUp}
-              className={`relative flex items-center justify-center p-[6%] transition-colors duration-100 focus:outline-none ${bgClass} ${
+              style={{ backgroundColor: bgColor }}
+              className={`relative flex items-center justify-center p-[6%] transition-colors duration-100 focus:outline-none ${
                 interactive && piece?.color === turn
                   ? 'cursor-grab active:cursor-grabbing'
                   : legal
@@ -341,9 +366,8 @@ export function ChessBoard({
               {/* Rank label on left edge */}
               {colIndex === 0 && (
                 <span
-                  className={`pointer-events-none absolute left-1 top-0.5 font-mono text-[10px] font-medium leading-none ${
-                    isLight ? 'text-zinc-700' : 'text-zinc-300'
-                  }`}
+                  style={{ color: coordColor }}
+                  className="pointer-events-none absolute left-1 top-0.5 font-mono text-[10px] font-semibold leading-none opacity-80"
                 >
                   {rank}
                 </span>
@@ -352,9 +376,8 @@ export function ChessBoard({
               {/* File label on bottom edge */}
               {rowIndex === 7 && (
                 <span
-                  className={`pointer-events-none absolute bottom-0.5 right-1 font-mono text-[10px] font-medium leading-none ${
-                    isLight ? 'text-zinc-700' : 'text-zinc-300'
-                  }`}
+                  style={{ color: coordColor }}
+                  className="pointer-events-none absolute bottom-0.5 right-1 font-mono text-[10px] font-semibold leading-none opacity-80"
                 >
                   {file}
                 </span>
@@ -370,9 +393,22 @@ export function ChessBoard({
 
               {/* Piece */}
               {piece && !isDraggedOrigin && (
-                <div className="pointer-events-none relative z-10 h-full w-full drop-shadow-[0_2px_2px_rgba(0,0,0,0.4)]">
+                <div className="pointer-events-none relative z-10 h-full w-full drop-shadow-[0_2px_3px_rgba(0,0,0,0.45)]">
                   <PieceSvg color={piece.color} type={piece.type} />
                 </div>
+              )}
+
+              {/* Move classification badge in top-right corner */}
+              {badgeData && (
+                <span
+                  style={{
+                    backgroundColor: badgeData.bg,
+                    color: badgeData.text,
+                  }}
+                  className="pointer-events-none absolute right-[4%] top-[4%] z-30 flex h-[28%] w-[28%] min-h-[16px] min-w-[16px] items-center justify-center rounded-full border border-[#09090b] font-mono text-[10px] font-extrabold leading-none shadow-md"
+                >
+                  {badgeData.symbol}
+                </span>
               )}
             </button>
           );

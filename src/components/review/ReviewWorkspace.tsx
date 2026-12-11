@@ -12,11 +12,18 @@ import {
 } from 'lucide-react';
 import type { BoardArrow } from '@/components/board/ArrowOverlay';
 import {
+  loadBoardTheme,
+  saveBoardTheme,
+  type BoardThemeId,
+} from '@/components/board/boardThemes';
+import { CapturedMaterialBar } from '@/components/board/CapturedMaterialBar';
+import {
   ChessBoard,
   type SquareHighlightKind,
 } from '@/components/board/ChessBoard';
 import { EvalBar } from '@/components/board/EvalBar';
 import { formatEvalScore } from '@/lib/chess/accuracy';
+import { computeMaterialSummary } from '@/lib/chess/material';
 import { parsePgnGame, parseUciMove } from '@/lib/chess/pgn';
 import { SAMPLE_GAMES } from '@/lib/chess/sampleGames';
 import type {
@@ -33,7 +40,7 @@ import { PuzzleTrainer } from '@/components/puzzles/PuzzleTrainer';
 import { EvalGraph } from './EvalGraph';
 import { GamesSidebar, type ImportTab } from './GamesSidebar';
 import { MoveList } from './MoveList';
-import { TopHeader, type BoardThemeKey } from './TopHeader';
+import { TopHeader } from './TopHeader';
 
 const CLASSIFICATION_LABEL: Record<
   MoveClassification,
@@ -89,8 +96,15 @@ export function ReviewWorkspace() {
   const [searchedUsername, setSearchedUsername] = useState<string | null>(null);
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [boardTheme, setBoardTheme] = useState<BoardThemeKey>('walnut');
+  const [boardTheme, setBoardTheme] = useState<BoardThemeId>('walnut');
   const [soundEnabled, setSoundEnabled] = useState(true);
+
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      setBoardTheme(loadBoardTheme());
+    }, 0);
+    return () => window.clearTimeout(id);
+  }, []);
 
   const [workspaceMode, setWorkspaceMode] = useState<'review' | 'puzzles'>(
     'review'
@@ -343,6 +357,20 @@ export function ReviewWorkspace() {
     explorationFen ??
     (currentMove ? currentMove.fenAfter : parsedGame.initialFen);
 
+  const material = useMemo(
+    () => computeMaterialSummary(boardFen),
+    [boardFen]
+  );
+
+  const moveBadge = useMemo(() => {
+    if (explorationFen || !currentAnalyzedMove) return null;
+    if (currentAnalyzedMove.classification === 'good') return null;
+    return {
+      square: currentAnalyzedMove.to,
+      classification: currentAnalyzedMove.classification,
+    };
+  }, [explorationFen, currentAnalyzedMove]);
+
   const currentEval = analysis
     ? analysis.positions[Math.min(currentPly, analysis.positions.length - 1)] ??
       null
@@ -407,7 +435,10 @@ export function ReviewWorkspace() {
         depth={depth}
         onDepthChange={setDepth}
         boardTheme={boardTheme}
-        onBoardThemeChange={setBoardTheme}
+        onBoardThemeChange={(t) => {
+          setBoardTheme(t);
+          saveBoardTheme(t);
+        }}
         soundEnabled={soundEnabled}
         onToggleSound={() => setSoundEnabled((prev) => !prev)}
         isAnalyzing={isAnalyzing}
@@ -462,14 +493,14 @@ export function ReviewWorkspace() {
             <section className="flex min-w-0 flex-1 flex-col items-center justify-center bg-[#0b0b0f] px-4 py-4 lg:overflow-hidden lg:px-6 lg:py-4">
               <div className="flex w-full max-w-[600px] flex-col gap-2.5 lg:max-w-[min(640px,calc(100vh-195px))]">
             {/* Top Player Strip */}
-            <div className="flex items-center justify-between text-xs">
-              <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex min-w-0 items-center gap-2">
                 <span
-                  className={`h-2.5 w-2.5 rounded-full border border-zinc-600 ${
+                  className={`h-2.5 w-2.5 shrink-0 rounded-full border border-zinc-600 ${
                     orientation === 'w' ? 'bg-zinc-900' : 'bg-zinc-100'
                   }`}
                 />
-                <span className="font-medium text-zinc-200">
+                <span className="truncate font-medium text-zinc-200">
                   {orientation === 'w'
                     ? parsedGame.headers.black
                     : parsedGame.headers.white}
@@ -485,30 +516,49 @@ export function ReviewWorkspace() {
                     )
                   </span>
                 )}
+                <CapturedMaterialBar
+                  capturedPieces={
+                    orientation === 'w'
+                      ? material.capturedByBlack
+                      : material.capturedByWhite
+                  }
+                  pieceColor={orientation === 'w' ? 'w' : 'b'}
+                  advantage={
+                    orientation === 'w'
+                      ? material.blackAdvantage
+                      : material.whiteAdvantage
+                  }
+                />
               </div>
               {parsedGame.headers.opening && (
-                <span className="hidden truncate text-[11px] text-zinc-500 sm:inline">
-                  {parsedGame.headers.eco ? `${parsedGame.headers.eco} · ` : ''}
-                  {parsedGame.headers.opening}
+                <span className="inline-flex max-w-[260px] items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-950 px-2.5 py-0.5 text-[11px] text-zinc-400">
+                  {parsedGame.headers.eco && (
+                    <span className="font-mono font-semibold text-zinc-300">
+                      {parsedGame.headers.eco}
+                    </span>
+                  )}
+                  <span className="truncate">{parsedGame.headers.opening}</span>
                 </span>
               )}
             </div>
 
             {/* EvalBar + ChessBoard */}
             <div className="flex items-stretch gap-2.5">
-              <div className="w-7 shrink-0">
+              <div className="w-6 shrink-0">
                 <EvalBar evaluation={currentEval} orientation={orientation} />
               </div>
               <div className="flex-1">
                 <ChessBoard
                   fen={boardFen}
                   orientation={orientation}
+                  theme={boardTheme}
                   interactive
                   lastMove={
                     !explorationFen && currentMove
                       ? { from: currentMove.from, to: currentMove.to }
                       : null
                   }
+                  moveBadge={moveBadge}
                   arrows={arrows}
                   highlightedSquares={highlightedSquares}
                   onMove={handleBoardExploreMove}
@@ -517,14 +567,14 @@ export function ReviewWorkspace() {
             </div>
 
             {/* Bottom Player Strip + Controls */}
-            <div className="flex items-center justify-between text-xs">
-              <div className="flex items-center gap-2">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <div className="flex min-w-0 items-center gap-2">
                 <span
-                  className={`h-2.5 w-2.5 rounded-full border border-zinc-600 ${
+                  className={`h-2.5 w-2.5 shrink-0 rounded-full border border-zinc-600 ${
                     orientation === 'w' ? 'bg-zinc-100' : 'bg-zinc-900'
                   }`}
                 />
-                <span className="font-medium text-zinc-200">
+                <span className="truncate font-medium text-zinc-200">
                   {orientation === 'w'
                     ? parsedGame.headers.white
                     : parsedGame.headers.black}
@@ -540,6 +590,19 @@ export function ReviewWorkspace() {
                     )
                   </span>
                 )}
+                <CapturedMaterialBar
+                  capturedPieces={
+                    orientation === 'w'
+                      ? material.capturedByWhite
+                      : material.capturedByBlack
+                  }
+                  pieceColor={orientation === 'w' ? 'b' : 'w'}
+                  advantage={
+                    orientation === 'w'
+                      ? material.whiteAdvantage
+                      : material.blackAdvantage
+                  }
+                />
                 {explorationFen && (
                   <button
                     type="button"

@@ -12,17 +12,19 @@ import {
   VolumeX,
 } from 'lucide-react';
 
-export type BoardThemeKey = 'walnut' | 'slate' | 'emerald';
+import { BOARD_THEMES, type BoardThemeId } from '@/components/board/boardThemes';
+
+export type BoardThemeKey = BoardThemeId;
 
 const THEME_OPTIONS: Array<{
-  id: BoardThemeKey;
+  id: BoardThemeId;
   label: string;
   light: string;
   dark: string;
 }> = [
-  { id: 'walnut', label: 'Walnut', light: '#d6c3a5', dark: '#7c5840' },
-  { id: 'slate', label: 'Slate', light: '#cbd5e1', dark: '#475569' },
-  { id: 'emerald', label: 'Emerald', light: '#d8e2dc', dark: '#4c7a61' },
+  { id: 'walnut', label: BOARD_THEMES.walnut.label, light: BOARD_THEMES.walnut.light, dark: BOARD_THEMES.walnut.dark },
+  { id: 'slate', label: BOARD_THEMES.slate.label, light: BOARD_THEMES.slate.light, dark: BOARD_THEMES.slate.dark },
+  { id: 'emerald', label: BOARD_THEMES.emerald.label, light: BOARD_THEMES.emerald.light, dark: BOARD_THEMES.emerald.dark },
 ];
 
 const DEPTH_OPTIONS = [10, 12, 14] as const;

@@ -9,11 +9,15 @@ interface PieceIconProps {
   className?: string;
 }
 
-export function PieceSvg({ color, type, className = 'w-full h-full' }: PieceIconProps) {
+export function PieceSvg({
+  color,
+  type,
+  className = 'w-full h-full',
+}: PieceIconProps) {
   const isWhite = color === 'w';
-  const fill = isWhite ? '#f8fafc' : '#18181b';
-  const stroke = isWhite ? '#18181b' : '#e4e4e7';
-  const innerStroke = isWhite ? '#18181b' : '#d4d4d8';
+  const fill = isWhite ? '#fdfcf7' : '#1b1b20';
+  const stroke = isWhite ? '#1c1917' : '#e4e4e7';
+  const innerStroke = isWhite ? '#292524' : '#d4d4d8';
 
   switch (type) {
     case 'p':
@@ -23,15 +27,15 @@ export function PieceSvg({ color, type, className = 'w-full h-full' }: PieceIcon
             d="M 22.5,9 C 19.5,9 17.5,11.2 17.5,14 C 17.5,15.8 18.4,17.3 19.8,18.2 C 16.8,19.6 14.8,22.8 14.8,26.5 C 14.8,28.5 15.6,30.3 16.9,31.6 L 13,35.5 L 13,38 L 32,38 L 32,35.5 L 28.1,31.6 C 29.4,30.3 30.2,28.5 30.2,26.5 C 30.2,22.8 28.2,19.6 25.2,18.2 C 26.6,17.3 27.5,15.8 27.5,14 C 27.5,11.2 25.5,9 22.5,9 z"
             fill={fill}
             stroke={stroke}
-            strokeWidth="1.6"
+            strokeWidth="1.5"
             strokeLinecap="round"
             strokeLinejoin="round"
           />
           <path
-            d="M 16.5,31.5 L 28.5,31.5"
+            d="M 16.5,31.5 L 28.5,31.5 M 14.5,35.5 L 30.5,35.5"
             fill="none"
             stroke={innerStroke}
-            strokeWidth="1.3"
+            strokeWidth="1.2"
             strokeLinecap="round"
           />
         </svg>
@@ -43,7 +47,7 @@ export function PieceSvg({ color, type, className = 'w-full h-full' }: PieceIcon
           <g
             fill={fill}
             stroke={stroke}
-            strokeWidth="1.6"
+            strokeWidth="1.5"
             strokeLinecap="round"
             strokeLinejoin="round"
           >
@@ -53,7 +57,12 @@ export function PieceSvg({ color, type, className = 'w-full h-full' }: PieceIcon
             <path d="M 34,14 L 31,17 L 14,17 L 11,14" />
             <path d="M 31,17 L 31,29.5 L 14,29.5 L 14,17" />
             <path d="M 31,29.5 L 32.5,32 L 12.5,32 L 14,29.5" />
-            <path d="M 11,14 L 34,14" fill="none" stroke={innerStroke} strokeWidth="1.2" />
+            <path
+              d="M 11.5,14.2 L 33.5,14.2 M 14,29.5 L 31,29.5"
+              fill="none"
+              stroke={innerStroke}
+              strokeWidth="1.15"
+            />
           </g>
         </svg>
       );
@@ -64,7 +73,7 @@ export function PieceSvg({ color, type, className = 'w-full h-full' }: PieceIcon
           <g
             fill={fill}
             stroke={stroke}
-            strokeWidth="1.6"
+            strokeWidth="1.5"
             strokeLinecap="round"
             strokeLinejoin="round"
           >
@@ -87,7 +96,7 @@ export function PieceSvg({ color, type, className = 'w-full h-full' }: PieceIcon
           <g
             fill={fill}
             stroke={stroke}
-            strokeWidth="1.6"
+            strokeWidth="1.5"
             strokeLinecap="round"
             strokeLinejoin="round"
           >
@@ -98,7 +107,7 @@ export function PieceSvg({ color, type, className = 'w-full h-full' }: PieceIcon
               d="M 17.5,26 L 27.5,26 M 15,30 L 30,30 M 22.5,15.5 L 22.5,20.5 M 20,18 L 25,18"
               fill="none"
               stroke={innerStroke}
-              strokeWidth="1.3"
+              strokeWidth="1.25"
             />
           </g>
         </svg>
@@ -110,7 +119,7 @@ export function PieceSvg({ color, type, className = 'w-full h-full' }: PieceIcon
           <g
             fill={fill}
             stroke={stroke}
-            strokeWidth="1.6"
+            strokeWidth="1.5"
             strokeLinecap="round"
             strokeLinejoin="round"
           >
@@ -125,7 +134,7 @@ export function PieceSvg({ color, type, className = 'w-full h-full' }: PieceIcon
               d="M 11.5,30 C 15,29 30,29 33.5,30 M 12,33.5 C 18,32.5 27,32.5 33,33.5"
               fill="none"
               stroke={innerStroke}
-              strokeWidth="1.2"
+              strokeWidth="1.15"
             />
           </g>
         </svg>
@@ -137,19 +146,19 @@ export function PieceSvg({ color, type, className = 'w-full h-full' }: PieceIcon
           <g
             fill={fill}
             stroke={stroke}
-            strokeWidth="1.6"
+            strokeWidth="1.5"
             strokeLinecap="round"
             strokeLinejoin="round"
           >
-            <path d="M 22.5,11.63 L 22.5,6" fill="none" stroke={stroke} strokeWidth="1.8" />
-            <path d="M 20,8 L 25,8" fill="none" stroke={stroke} strokeWidth="1.8" />
+            <path d="M 22.5,11.63 L 22.5,6" fill="none" stroke={stroke} strokeWidth="1.7" />
+            <path d="M 20,8 L 25,8" fill="none" stroke={stroke} strokeWidth="1.7" />
             <path d="M 22.5,25 C 22.5,25 27,17.5 25.5,14.5 C 25.5,14.5 24.5,12 22.5,12 C 20.5,12 19.5,14.5 19.5,14.5 C 18,17.5 22.5,25 22.5,25" />
             <path d="M 11.5,37 C 17,40.5 27,40.5 32.5,37 L 32.5,30 C 32.5,30 41.5,25.5 38.5,19.5 C 34.5,13 25,16 22.5,23.5 L 22.5,27 L 22.5,23.5 C 19,16 9.5,13 6.5,19.5 C 3.5,25.5 11.5,29.5 11.5,29.5 L 11.5,37 z" />
             <path
               d="M 11.5,30 C 17,27 27,27 32.5,30 M 11.5,33.5 C 17,30.5 27,30.5 32.5,33.5 M 11.5,37 C 17,34 27,34 32.5,37"
               fill="none"
               stroke={innerStroke}
-              strokeWidth="1.2"
+              strokeWidth="1.15"
             />
           </g>
         </svg>
