@@ -102,7 +102,7 @@ export function CoachPanel({
             </span>
             <span className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
               {activeResponse.source === 'groq'
-                ? 'Groq · Llama 3.3'
+                ? `Groq · ${activeResponse.model ?? 'IA'}`
                 : 'Modo Heurístico'}
             </span>
           </div>

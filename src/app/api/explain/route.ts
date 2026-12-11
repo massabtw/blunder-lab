@@ -2,10 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { formatEvalScore } from '@/lib/chess/accuracy';
 import type { CoachRequest, CoachResponse, FcoCitation } from '@/lib/chess/types';
 import { analyzeHeuristic } from '@/lib/coach/heuristic';
+import { callGroqChatCompletion } from '@/lib/coach/groqClient';
 import { searchFco } from '@/lib/rag/fcoSearch';
 
-const GROQ_MODEL = 'llama-3.3-70b-versatile';
-const GROQ_TIMEOUT_MS = 10_000;
+const GROQ_TIMEOUT_MS = 12_000;
 
 function isValidCoachRequest(body: unknown): body is CoachRequest {
   if (!body || typeof body !== 'object') return false;
@@ -117,50 +117,19 @@ export async function POST(req: NextRequest) {
     .join('\n');
 
   try {
-    const groqRes = await fetch(
-      'https://api.groq.com/openai/v1/chat/completions',
-      {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          model: GROQ_MODEL,
-          temperature: 0.25,
-          max_tokens: 280,
-          messages: [
-            {
-              role: 'system',
-              content:
-                'Você é um treinador de xadrez objetivo e direto. Responda sempre em português do Brasil em no máximo 4 linhas.',
-            },
-            {
-              role: 'user',
-              content: userPrompt,
-            },
-          ],
-        }),
-        signal: AbortSignal.timeout(GROQ_TIMEOUT_MS),
-      }
-    );
-
-    if (!groqRes.ok) {
-      throw new Error(`Groq HTTP ${groqRes.status}`);
-    }
-
-    const data = (await groqRes.json()) as {
-      choices?: Array<{ message?: { content?: string } }>;
-    };
-    const content = data.choices?.[0]?.message?.content?.trim();
-    if (!content) {
-      throw new Error('Resposta vazia do Groq');
-    }
+    const result = await callGroqChatCompletion({
+      apiKey,
+      systemPrompt:
+        'Você é um treinador de xadrez objetivo e direto. Responda sempre em português do Brasil em no máximo 4 linhas.',
+      userPrompt,
+      maxTokens: 900,
+      timeoutMs: GROQ_TIMEOUT_MS,
+    });
 
     const response: CoachResponse = {
-      explanation: content,
+      explanation: result.content,
       source: 'groq',
-      model: GROQ_MODEL,
+      model: result.model,
       citations: citations.length > 0 ? citations : undefined,
     };
     return NextResponse.json(response, { status: 200 });

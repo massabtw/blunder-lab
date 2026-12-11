@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import type { FcoCitation, OpeningGuideResponse } from '@/lib/chess/types';
+import { callGroqChatCompletion } from '@/lib/coach/groqClient';
 import { searchFco } from '@/lib/rag/fcoSearch';
 
-const GROQ_MODEL = 'llama-3.3-70b-versatile';
-const GROQ_TIMEOUT_MS = 14_000;
+const GROQ_TIMEOUT_MS = 16_000;
 
 interface OpeningGuideBody {
   openingName?: string;
@@ -150,48 +150,17 @@ export async function POST(req: NextRequest) {
     .join('\n');
 
   try {
-    const groqRes = await fetch(
-      'https://api.groq.com/openai/v1/chat/completions',
-      {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          model: GROQ_MODEL,
-          temperature: 0.25,
-          max_tokens: 780,
-          response_format: { type: 'json_object' },
-          messages: [
-            {
-              role: 'system',
-              content:
-                'Você é um Grande Mestre e instrutor de xadrez especialista no livro Fundamental Chess Openings (FCO). Traduza e sintetize os conceitos do livro sempre em português brasileiro claro, mantendo notação algébrica padrão (e4, Nf3, Bb5, O-O) e citando as páginas fornecidas.',
-            },
-            {
-              role: 'user',
-              content: userPrompt,
-            },
-          ],
-        }),
-        signal: AbortSignal.timeout(GROQ_TIMEOUT_MS),
-      }
-    );
+    const result = await callGroqChatCompletion({
+      apiKey,
+      systemPrompt:
+        'Você é um Grande Mestre e instrutor de xadrez especialista no livro Fundamental Chess Openings (FCO). Traduza e sintetize os conceitos do livro sempre em português brasileiro claro, mantendo notação algébrica padrão (e4, Nf3, Bb5, O-O) e citando as páginas fornecidas.',
+      userPrompt,
+      jsonMode: true,
+      maxTokens: 1400,
+      timeoutMs: GROQ_TIMEOUT_MS,
+    });
 
-    if (!groqRes.ok) {
-      throw new Error(`Groq HTTP ${groqRes.status}`);
-    }
-
-    const data = (await groqRes.json()) as {
-      choices?: Array<{ message?: { content?: string } }>;
-    };
-    const rawContent = data.choices?.[0]?.message?.content?.trim();
-    if (!rawContent) {
-      throw new Error('Resposta vazia do Groq');
-    }
-
-    const parsed = JSON.parse(rawContent) as Partial<OpeningGuideResponse>;
+    const parsed = JSON.parse(result.content) as Partial<OpeningGuideResponse>;
 
     const response: OpeningGuideResponse = {
       openingName,
