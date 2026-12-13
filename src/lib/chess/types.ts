@@ -167,6 +167,9 @@ export interface PuzzleItem {
   evalBefore: EngineEval;
   evalAfter: EngineEval;
   opening?: string;
+  eco?: string;
+  whiteName?: string;
+  blackName?: string;
 }
 
 export interface PuzzleAttemptRecord {

@@ -6,6 +6,7 @@ import {
   BarChart3,
   BookOpen,
   ChevronDown,
+  Download,
   PanelLeft,
   Play,
   Square,
@@ -40,6 +41,9 @@ interface TopHeaderProps {
   onWorkspaceModeChange: (mode: WorkspaceMode) => void;
   hasAnalysis: boolean;
   puzzleCount: number;
+  globalPuzzleCount?: number;
+  canExportPgn?: boolean;
+  onExportPgn?: () => void;
   depth: number;
   onDepthChange: (depth: number) => void;
   boardTheme: BoardThemeKey;
@@ -59,6 +63,9 @@ export function TopHeader({
   onWorkspaceModeChange,
   hasAnalysis,
   puzzleCount,
+  globalPuzzleCount = 0,
+  canExportPgn = false,
+  onExportPgn,
   depth,
   onDepthChange,
   boardTheme,
@@ -144,16 +151,16 @@ export function TopHeader({
           <button
             type="button"
             onClick={() => onWorkspaceModeChange('puzzles')}
-            disabled={!hasAnalysis}
+            disabled={!hasAnalysis && globalPuzzleCount === 0}
             title={
-              hasAnalysis
-                ? 'Treinar blunders e mistakes desta partida'
+              hasAnalysis || globalPuzzleCount > 0
+                ? 'Treinar blunders e mistakes (partida atual ou banco global)'
                 : 'Analise uma partida primeiro para gerar puzzles'
             }
             className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium transition ${
               workspaceMode === 'puzzles'
                 ? 'bg-emerald-500/15 text-emerald-300 ring-1 ring-inset ring-emerald-500/30'
-                : hasAnalysis
+                : hasAnalysis || globalPuzzleCount > 0
                   ? 'text-zinc-400 hover:text-zinc-200'
                   : 'cursor-not-allowed text-zinc-600'
             }`}
@@ -161,9 +168,9 @@ export function TopHeader({
             <Swords className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">Treinar Meus Erros</span>
             <span className="sm:hidden">Puzzles</span>
-            {hasAnalysis && (
+            {(hasAnalysis || globalPuzzleCount > 0) && (
               <span className="rounded bg-zinc-800/90 px-1.5 py-0.2 font-mono text-[10px] tabular-nums text-zinc-300">
-                {puzzleCount}
+                {hasAnalysis ? puzzleCount : globalPuzzleCount}
               </span>
             )}
           </button>
@@ -305,6 +312,19 @@ export function TopHeader({
             <VolumeX className="h-3.5 w-3.5" />
           )}
         </button>
+
+        {/* Export Annotated PGN */}
+        {workspaceMode === 'review' && canExportPgn && onExportPgn && (
+          <button
+            type="button"
+            onClick={onExportPgn}
+            title="Exportar PGN anotado com avaliações e melhores lances"
+            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-950 px-2.5 text-xs font-medium text-zinc-300 transition hover:border-zinc-700 hover:text-zinc-100"
+          >
+            <Download className="h-3.5 w-3.5 text-zinc-400" />
+            <span className="hidden xl:inline">Exportar PGN</span>
+          </button>
+        )}
 
         {/* Primary Analyze CTA */}
         {!isAnalyzing ? (

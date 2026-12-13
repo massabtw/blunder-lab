@@ -37,18 +37,21 @@ import type {
 import { getStockfishClient } from '@/lib/engine/stockfishClient';
 import {
   emptyPuzzleStore,
+  extractGlobalPuzzles,
   extractPuzzles,
   isEquivalentBestMove,
   loadPuzzleStore,
   recordPuzzleOutcome,
 } from '@/lib/puzzles/puzzleUtils';
+import type { CachedAnalysisEntry } from '@/lib/storage/analysisCache';
 
 interface PuzzleTrainerProps {
-  analysis: GameAnalysis;
+  analysis: GameAnalysis | null;
   parsedGame: ParsedGame;
   playerSide: ColorSide;
   boardTheme: BoardThemeId;
   soundEnabled: boolean;
+  cachedEntries?: CachedAnalysisEntry[];
   initialThemeFilter?: TacticalTheme | null;
   onPlayerSideChange: (side: ColorSide) => void;
   onBackToReview: (ply?: number) => void;
@@ -68,11 +71,16 @@ export function PuzzleTrainer({
   playerSide,
   boardTheme,
   soundEnabled,
+  cachedEntries = [],
   initialThemeFilter,
   onPlayerSideChange,
   onBackToReview,
 }: PuzzleTrainerProps) {
   const [store, setStore] = useState<PuzzleStore>(emptyPuzzleStore);
+  const [scope, setScope] = useState<'current' | 'global'>(() =>
+    analysis ? 'current' : 'global'
+  );
+  const [onlyUnsolved, setOnlyUnsolved] = useState(false);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [hintLevel, setHintLevel] = useState<0 | 1 | 2 | 3>(0);
   const [status, setStatus] = useState<PuzzleStatus>('idle');
@@ -94,30 +102,61 @@ export function PuzzleTrainer({
     return () => window.clearTimeout(id);
   }, []);
 
+  const globalPuzzles = useMemo(
+    () => extractGlobalPuzzles(cachedEntries),
+    [cachedEntries]
+  );
+
+  const effectiveScope: 'current' | 'global' =
+    scope === 'current' && analysis ? 'current' : 'global';
+
   const rawPuzzles = useMemo<PuzzleItem[]>(() => {
-    const raw = extractPuzzles(
-      analysis,
-      playerSide,
-      parsedGame.headers.opening
-    );
+    const raw =
+      effectiveScope === 'global'
+        ? globalPuzzles
+        : analysis
+          ? extractPuzzles(analysis, playerSide, {
+              opening: parsedGame.headers.opening,
+              eco: parsedGame.headers.eco,
+              whiteName: parsedGame.headers.white,
+              blackName: parsedGame.headers.black,
+            })
+          : [];
     const currentStore = loadPuzzleStore();
     return [...raw].sort((a, b) => {
       const aSolved = currentStore.records[a.id]?.solved ? 1 : 0;
       const bSolved = currentStore.records[b.id]?.solved ? 1 : 0;
       if (aSolved !== bSolved) return aSolved - bSolved;
-      return a.ply - b.ply;
+      if (effectiveScope === 'current') {
+        return a.ply - b.ply;
+      }
+      return 0;
     });
-  }, [analysis, playerSide, parsedGame.headers.opening]);
+  }, [
+    effectiveScope,
+    globalPuzzles,
+    analysis,
+    playerSide,
+    parsedGame.headers.opening,
+    parsedGame.headers.eco,
+    parsedGame.headers.white,
+    parsedGame.headers.black,
+  ]);
+
+  const unsolvedScopedPuzzles = useMemo(() => {
+    if (!onlyUnsolved) return rawPuzzles;
+    return rawPuzzles.filter((p) => !store.records[p.id]?.solved);
+  }, [rawPuzzles, onlyUnsolved, store.records]);
 
   const themeCounts = useMemo(() => {
     const map = new Map<TacticalTheme, number>();
-    for (const p of rawPuzzles) {
+    for (const p of unsolvedScopedPuzzles) {
       for (const t of p.themes) {
         map.set(t, (map.get(t) ?? 0) + 1);
       }
     }
     return [...map.entries()].sort((a, b) => b[1] - a[1]);
-  }, [rawPuzzles]);
+  }, [unsolvedScopedPuzzles]);
 
   const effectiveTheme: TacticalTheme | 'all' =
     selectedTheme === 'all' || themeCounts.some(([t]) => t === selectedTheme)
@@ -125,9 +164,11 @@ export function PuzzleTrainer({
       : 'all';
 
   const puzzles = useMemo<PuzzleItem[]>(() => {
-    if (effectiveTheme === 'all') return rawPuzzles;
-    return rawPuzzles.filter((p) => p.themes.includes(effectiveTheme));
-  }, [rawPuzzles, effectiveTheme]);
+    if (effectiveTheme === 'all') return unsolvedScopedPuzzles;
+    return unsolvedScopedPuzzles.filter((p) =>
+      p.themes.includes(effectiveTheme)
+    );
+  }, [unsolvedScopedPuzzles, effectiveTheme]);
 
   const activePuzzle =
     puzzles[Math.min(currentIndex, Math.max(0, puzzles.length - 1))] ?? null;
@@ -382,8 +423,8 @@ export function PuzzleTrainer({
               />
               <span className="truncate font-medium text-zinc-200">
                 {boardOrientation === 'w'
-                  ? parsedGame.headers.black
-                  : parsedGame.headers.white}
+                  ? activePuzzle?.blackName ?? parsedGame.headers.black
+                  : activePuzzle?.whiteName ?? parsedGame.headers.white}
               </span>
               <CapturedMaterialBar
                 capturedPieces={
@@ -461,8 +502,8 @@ export function PuzzleTrainer({
               />
               <span className="truncate font-medium text-zinc-200">
                 {boardOrientation === 'w'
-                  ? parsedGame.headers.white
-                  : parsedGame.headers.black}
+                  ? activePuzzle?.whiteName ?? parsedGame.headers.white
+                  : activePuzzle?.blackName ?? parsedGame.headers.black}
               </span>
               <CapturedMaterialBar
                 capturedPieces={
@@ -491,8 +532,8 @@ export function PuzzleTrainer({
 
       {/* Right Inspector: Session Progress, Feedback, Progressive Hints & Queue */}
       <aside className="flex w-full shrink-0 flex-col border-t border-zinc-800 bg-[#09090b] lg:h-full lg:w-[390px] lg:overflow-y-auto lg:border-l lg:border-t-0 xl:w-[416px]">
-        {/* Top bar: Back + Side Switcher */}
-        <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-2.5">
+        {/* Top bar: Back + Scope & Side Switcher */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 px-4 py-2.5">
           <button
             type="button"
             onClick={() => onBackToReview(activePuzzle?.ply)}
@@ -502,37 +543,76 @@ export function PuzzleTrainer({
             Voltar à revisão
           </button>
 
-          <div className="flex items-center rounded-md border border-zinc-800 bg-zinc-950 p-0.5 text-xs">
-            <button
-              type="button"
-              onClick={() => {
-                resetPuzzleState();
-                setCurrentIndex(0);
-                onPlayerSideChange('w');
-              }}
-              className={`rounded px-2.5 py-0.5 transition ${
-                playerSide === 'w'
-                  ? 'bg-zinc-800 text-zinc-100'
-                  : 'text-zinc-400 hover:text-zinc-200'
-              }`}
-            >
-              Brancas
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                resetPuzzleState();
-                setCurrentIndex(0);
-                onPlayerSideChange('b');
-              }}
-              className={`rounded px-2.5 py-0.5 transition ${
-                playerSide === 'b'
-                  ? 'bg-zinc-800 text-zinc-100'
-                  : 'text-zinc-400 hover:text-zinc-200'
-              }`}
-            >
-              Pretas
-            </button>
+          <div className="flex items-center gap-1.5">
+            {analysis && (
+              <div className="flex items-center rounded-md border border-zinc-800 bg-zinc-950 p-0.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetPuzzleState();
+                    setCurrentIndex(0);
+                    setScope('current');
+                  }}
+                  className={`rounded px-2 py-0.5 transition ${
+                    effectiveScope === 'current'
+                      ? 'bg-zinc-800 text-zinc-100'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  Partida Atual
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetPuzzleState();
+                    setCurrentIndex(0);
+                    setScope('global');
+                  }}
+                  className={`rounded px-2 py-0.5 transition ${
+                    effectiveScope === 'global'
+                      ? 'bg-emerald-500/15 text-emerald-200'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  Banco Global ({globalPuzzles.length})
+                </button>
+              </div>
+            )}
+
+            {effectiveScope === 'current' && (
+              <div className="flex items-center rounded-md border border-zinc-800 bg-zinc-950 p-0.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetPuzzleState();
+                    setCurrentIndex(0);
+                    onPlayerSideChange('w');
+                  }}
+                  className={`rounded px-2 py-0.5 transition ${
+                    playerSide === 'w'
+                      ? 'bg-zinc-800 text-zinc-100'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  Brancas
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetPuzzleState();
+                    setCurrentIndex(0);
+                    onPlayerSideChange('b');
+                  }}
+                  className={`rounded px-2 py-0.5 transition ${
+                    playerSide === 'b'
+                      ? 'bg-zinc-800 text-zinc-100'
+                      : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  Pretas
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
@@ -548,7 +628,8 @@ export function PuzzleTrainer({
               <span className="font-semibold text-emerald-400">
                 {accuracyRate}%
               </span>{' '}
-              acerto · {solvedInThisGame}/{puzzles.length} na partida
+              acerto · {solvedInThisGame}/{puzzles.length}{' '}
+              {effectiveScope === 'global' ? 'no banco' : 'na partida'}
             </span>
           </div>
           <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-zinc-900">
@@ -558,43 +639,61 @@ export function PuzzleTrainer({
             />
           </div>
 
-          {themeCounts.length > 0 && (
-            <div className="mt-2.5 flex flex-wrap gap-1">
-              <button
-                type="button"
-                onClick={() => {
-                  resetPuzzleState();
-                  setCurrentIndex(0);
-                  setSelectedTheme('all');
-                }}
-                className={`rounded border px-2 py-0.5 text-[10px] font-medium transition ${
-                  effectiveTheme === 'all'
-                    ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'
-                    : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-zinc-200'
-                }`}
-              >
-                Todos ({rawPuzzles.length})
-              </button>
-              {themeCounts.map(([theme, count]) => (
+          <div className="mt-2.5 flex flex-wrap gap-1">
+            <button
+              type="button"
+              onClick={() => {
+                resetPuzzleState();
+                setCurrentIndex(0);
+                setOnlyUnsolved((prev) => !prev);
+              }}
+              className={`rounded border px-2 py-0.5 text-[10px] font-medium transition ${
+                onlyUnsolved
+                  ? 'border-sky-500/40 bg-sky-500/15 text-sky-200'
+                  : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              Apenas não resolvidos
+            </button>
+
+            {themeCounts.length > 0 && (
+              <>
                 <button
-                  key={theme}
                   type="button"
                   onClick={() => {
                     resetPuzzleState();
                     setCurrentIndex(0);
-                    setSelectedTheme(theme);
+                    setSelectedTheme('all');
                   }}
                   className={`rounded border px-2 py-0.5 text-[10px] font-medium transition ${
-                    effectiveTheme === theme
+                    effectiveTheme === 'all'
                       ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'
                       : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-zinc-200'
                   }`}
                 >
-                  {theme} ({count})
+                  Todos ({unsolvedScopedPuzzles.length})
                 </button>
-              ))}
-            </div>
-          )}
+                {themeCounts.map(([theme, count]) => (
+                  <button
+                    key={theme}
+                    type="button"
+                    onClick={() => {
+                      resetPuzzleState();
+                      setCurrentIndex(0);
+                      setSelectedTheme(theme);
+                    }}
+                    className={`rounded border px-2 py-0.5 text-[10px] font-medium transition ${
+                      effectiveTheme === theme
+                        ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'
+                        : 'border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    {theme} ({count})
+                  </button>
+                ))}
+              </>
+            )}
+          </div>
         </div>
 
         {!activePuzzle ? (
@@ -817,8 +916,8 @@ export function PuzzleTrainer({
                       evalBeforeMate: activePuzzle.evalBefore.mate,
                       evalAfterCp: activePuzzle.evalAfter.cp,
                       evalAfterMate: activePuzzle.evalAfter.mate,
-                      openingName: parsedGame.headers.opening,
-                      eco: parsedGame.headers.eco,
+                      openingName: activePuzzle.opening ?? parsedGame.headers.opening,
+                      eco: activePuzzle.eco ?? parsedGame.headers.eco,
                       phase: activePuzzle.phase,
                       themes: activePuzzle.themes,
                     }}

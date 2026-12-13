@@ -9,15 +9,24 @@ import type {
   PuzzleItem,
   PuzzleStore,
 } from '@/lib/chess/types';
+import type { CachedAnalysisEntry } from '@/lib/storage/analysisCache';
 
 const STORAGE_KEY = 'blunderlab:puzzles:v1';
 
 export function extractPuzzles(
   analysis: GameAnalysis,
   playerColor: ColorSide,
-  opening?: string
+  meta?:
+    | string
+    | {
+        opening?: string;
+        eco?: string;
+        whiteName?: string;
+        blackName?: string;
+      }
 ): PuzzleItem[] {
   const puzzles: PuzzleItem[] = [];
+  const metaObj = typeof meta === 'string' ? { opening: meta } : meta ?? {};
 
   for (const move of analysis.moves) {
     if (move.color !== playerColor) continue;
@@ -59,11 +68,53 @@ export function extractPuzzles(
       winDrop: move.winDrop,
       evalBefore: move.evalBefore,
       evalAfter: move.evalAfter,
-      opening,
+      opening: metaObj.opening,
+      eco: metaObj.eco,
+      whiteName: metaObj.whiteName,
+      blackName: metaObj.blackName,
     });
   }
 
   return puzzles;
+}
+
+export function extractGlobalPuzzles(
+  entries: CachedAnalysisEntry[]
+): PuzzleItem[] {
+  const byPgnHash = new Map<string, CachedAnalysisEntry>();
+  for (const entry of entries) {
+    const existing = byPgnHash.get(entry.pgnHash);
+    if (
+      !existing ||
+      entry.depth > existing.depth ||
+      (entry.depth === existing.depth && entry.savedAt > existing.savedAt)
+    ) {
+      byPgnHash.set(entry.pgnHash, entry);
+    }
+  }
+
+  const orderedGames = [...byPgnHash.values()].sort(
+    (a, b) => b.savedAt - a.savedAt
+  );
+
+  const seenIds = new Set<string>();
+  const globalList: PuzzleItem[] = [];
+
+  for (const entry of orderedGames) {
+    const items = extractPuzzles(entry.analysis, entry.playerSide, {
+      opening: entry.opening,
+      eco: entry.eco,
+      whiteName: entry.white,
+      blackName: entry.black,
+    });
+    for (const item of items) {
+      if (seenIds.has(item.id)) continue;
+      seenIds.add(item.id);
+      globalList.push(item);
+    }
+  }
+
+  return globalList;
 }
 
 export function isEquivalentBestMove(

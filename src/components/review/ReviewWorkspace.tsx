@@ -22,6 +22,7 @@ import {
 } from '@/components/board/ChessBoard';
 import { EvalBar } from '@/components/board/EvalBar';
 import { formatEvalScore, shouldShowBestStar } from '@/lib/chess/accuracy';
+import { exportAnnotatedPgn } from '@/lib/chess/exportPgn';
 import { computeMaterialSummary } from '@/lib/chess/material';
 import { parsePgnGame, parseUciMove } from '@/lib/chess/pgn';
 import { SAMPLE_GAMES } from '@/lib/chess/sampleGames';
@@ -35,6 +36,7 @@ import type {
   ParsedGame,
   TacticalTheme,
 } from '@/lib/chess/types';
+import { extractGlobalPuzzles } from '@/lib/puzzles/puzzleUtils';
 import {
   runBatchAnalysis,
   type BatchProgress,
@@ -950,6 +952,32 @@ export function ReviewWorkspace() {
     ).length;
   }, [analysis, orientation]);
 
+  const globalPuzzles = useMemo(
+    () => extractGlobalPuzzles(cachedEntries),
+    [cachedEntries]
+  );
+
+  function handleExportPgn() {
+    const content = exportAnnotatedPgn(parsedGame, analysis);
+    const safeWhite = parsedGame.headers.white
+      .replace(/[^a-z0-9_-]+/gi, '_')
+      .replace(/^_+|_+$/g, '');
+    const safeBlack = parsedGame.headers.black
+      .replace(/[^a-z0-9_-]+/gi, '_')
+      .replace(/^_+|_+$/g, '');
+    const filename = `${safeWhite || 'White'}_vs_${safeBlack || 'Black'}_blunderlab.pgn`;
+
+    const blob = new Blob([content], { type: 'application/x-chess-pgn;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
+
   const classificationInfo = currentAnalyzedMove
     ? CLASSIFICATION_LABEL[currentAnalyzedMove.classification]
     : null;
@@ -988,6 +1016,9 @@ export function ReviewWorkspace() {
         }}
         hasAnalysis={Boolean(analysis)}
         puzzleCount={puzzleCount}
+        globalPuzzleCount={globalPuzzles.length}
+        canExportPgn={parsedGame.moves.length > 0}
+        onExportPgn={handleExportPgn}
         depth={depth}
         onDepthChange={setDepth}
         boardTheme={boardTheme}
@@ -1058,7 +1089,7 @@ export function ReviewWorkspace() {
         ) : workspaceMode === 'raiox' ? (
           <RaioXDashboard
             records={historyRecords}
-            hasCurrentAnalysis={Boolean(analysis)}
+            hasCurrentAnalysis={Boolean(analysis) || globalPuzzles.length > 0}
             currentGameThemeSet={currentGameThemeSet}
             onClearHistory={() => setHistoryRecords(clearHistoryStore())}
             onGoToReview={() => setWorkspaceMode('review')}
@@ -1071,12 +1102,13 @@ export function ReviewWorkspace() {
               setWorkspaceMode('openings');
             }}
             onTrainTheme={(theme) => {
-              if (!analysis) return;
+              if (!analysis && globalPuzzles.length === 0) return;
               setPuzzleThemeTarget({ theme, key: Date.now() });
               setWorkspaceMode('puzzles');
             }}
           />
-        ) : workspaceMode === 'puzzles' && analysis ? (
+        ) : workspaceMode === 'puzzles' &&
+          (analysis || globalPuzzles.length > 0) ? (
           <div className="flex min-h-0 min-w-0 flex-1 overflow-y-auto lg:overflow-hidden">
             <PuzzleTrainer
               key={`${parsedGame.id}:${puzzleThemeTarget?.key ?? 0}`}
@@ -1085,6 +1117,7 @@ export function ReviewWorkspace() {
               playerSide={orientation}
               boardTheme={boardTheme}
               soundEnabled={soundEnabled}
+              cachedEntries={cachedEntries}
               initialThemeFilter={puzzleThemeTarget?.theme ?? null}
               onPlayerSideChange={setOrientation}
               onBackToReview={(ply) => {
