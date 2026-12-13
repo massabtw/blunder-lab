@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --test src/lib/chess/__tests__/accuracy.test.ts src/lib/chess/__tests__/fcoAndThemes.test.ts src/lib/chess/__tests__/v3Modules.test.ts",
+    "test": "node --test src/lib/chess/__tests__/accuracy.test.ts src/lib/chess/__tests__/fcoAndThemes.test.ts src/lib/chess/__tests__/v3Modules.test.ts src/lib/coach/__tests__/boardFacts.test.ts",
     "ingest:fco": "node scripts/ingest-fco.ts"
   },
   "dependencies": {

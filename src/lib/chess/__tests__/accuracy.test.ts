@@ -275,4 +275,60 @@ describe('BlunderLab accuracy calibration', () => {
       }) < 70
     );
   });
+
+  it('classifies initial theoretical moves as book without inflating best stars and applies tuned 6/12/22 thresholds', () => {
+    // Tuned thresholds: 5.5 -> good, 6.0 -> inaccuracy, 12.0 -> mistake, 22.0 -> blunder
+    assert.equal(classifyMove(5.5, false), 'good');
+    assert.equal(classifyMove(6.0, false), 'inaccuracy');
+    assert.equal(classifyMove(11.9, false), 'inaccuracy');
+    assert.equal(classifyMove(12.0, false), 'mistake');
+    assert.equal(classifyMove(21.9, false), 'mistake');
+    assert.equal(classifyMove(22.0, false), 'blunder');
+
+    // Standard opening first 4 moves per side with minimal winDrop should be 'book'
+    const c = new Chess();
+    const bookSans = ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Bc5', 'c3', 'Nf6', 'd4', 'exd4'];
+    const moves: ParsedMove[] = [];
+    const positions: EngineEval[] = [makeEval(20, 'e2e4')];
+
+    for (let i = 0; i < bookSans.length; i += 1) {
+      const fenBefore = c.fen();
+      const played = c.move(bookSans[i]);
+      assert.ok(played);
+      const uci = `${played.from}${played.to}`;
+      moves.push({
+        ply: i + 1,
+        moveNumber: Math.floor(i / 2) + 1,
+        color: played.color,
+        san: played.san,
+        uci,
+        from: played.from,
+        to: played.to,
+        fenBefore,
+        fenAfter: c.fen(),
+        piece: played.piece,
+        isCheck: c.inCheck(),
+        isCheckmate: c.isCheckmate(),
+      });
+      positions.push(makeEval(20, uci));
+    }
+
+    const parsed: ParsedGame = {
+      id: 'book-test',
+      headers: { white: 'W', black: 'B', result: '*' },
+      initialFen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+      moves,
+      pgn: '',
+    };
+
+    const analysis = buildGameAnalysis(parsed, positions, 12);
+    // First 8 plies (4 full moves per side) are book moves; ply 9-10 are best stars!
+    assert.equal(analysis.moves[0].classification, 'book');
+    assert.equal(analysis.moves[7].classification, 'book');
+    assert.equal(analysis.moves[8].classification, 'best');
+    assert.equal(analysis.whiteSummary.book, 4);
+    assert.equal(analysis.blackSummary.book, 4);
+    assert.equal(analysis.whiteSummary.best, 1);
+    assert.equal(analysis.blackSummary.best, 1);
+  });
 });
