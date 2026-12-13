@@ -36,6 +36,10 @@ import type {
   TacticalTheme,
 } from '@/lib/chess/types';
 import {
+  runBatchAnalysis,
+  type BatchProgress,
+} from '@/lib/engine/batchAnalyzer';
+import {
   getStockfishClient,
   type MultiPvLine,
 } from '@/lib/engine/stockfishClient';
@@ -154,6 +158,7 @@ export function ReviewWorkspace() {
   } | null>(null);
   const [analysis, setAnalysis] = useState<GameAnalysis | null>(null);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
+  const [batchProgress, setBatchProgress] = useState<BatchProgress | null>(null);
 
   const [isFetchingGames, setIsFetchingGames] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
@@ -209,10 +214,12 @@ export function ReviewWorkspace() {
   }, []);
 
   const abortRef = useRef<AbortController | null>(null);
+  const batchAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     return () => {
       abortRef.current?.abort();
+      batchAbortRef.current?.abort();
     };
   }, []);
 
@@ -442,6 +449,8 @@ export function ReviewWorkspace() {
   }
 
   async function handleAnalyze() {
+    batchAbortRef.current?.abort();
+    setBatchProgress(null);
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -495,7 +504,85 @@ export function ReviewWorkspace() {
 
   function handleCancelAnalyze() {
     abortRef.current?.abort();
+    batchAbortRef.current?.abort();
     setIsAnalyzing(false);
+    setBatchProgress(null);
+  }
+
+  async function handleStartBatch(
+    gamesToAnalyze: NormalizedGame[],
+    batchDepth: 10 | 12
+  ) {
+    if (gamesToAnalyze.length === 0) return;
+
+    abortRef.current?.abort();
+    setIsAnalyzing(false);
+    setProgress(null);
+    setAnalysisError(null);
+
+    batchAbortRef.current?.abort();
+    const controller = new AbortController();
+    batchAbortRef.current = controller;
+
+    setBatchProgress({
+      currentGameIndex: 1,
+      totalGames: gamesToAnalyze.length,
+      currentPly: 0,
+      totalPlies: 1,
+      overallPct: 0,
+      currentLabel: `${gamesToAnalyze[0].white} vs ${gamesToAnalyze[0].black}`,
+      skippedCached: 0,
+      analyzedCount: 0,
+    });
+
+    try {
+      await runBatchAnalysis({
+        games: gamesToAnalyze,
+        depth: batchDepth,
+        searchedUsername,
+        defaultSide: orientation,
+        signal: controller.signal,
+        onProgress: (p) => {
+          if (!controller.signal.aborted) {
+            setBatchProgress(p);
+          }
+        },
+        onGameCompleted: (payload) => {
+          if (controller.signal.aborted) return;
+          setHistoryRecords(payload.historyRecords);
+          const { cachedEntry } = payload;
+          if (cachedEntry) {
+            setCachedEntries((prev) => [
+              cachedEntry,
+              ...prev.filter((e) => e.cacheKey !== cachedEntry.cacheKey),
+            ]);
+          } else {
+            void listCachedAnalyses().then(setCachedEntries);
+          }
+
+          if (hashPgn(payload.game.pgn) === selectedPgnHashRef.current) {
+            setAnalysis(payload.analysis);
+          }
+        },
+      });
+    } catch (err) {
+      if (!(err instanceof DOMException && err.name === 'AbortError')) {
+        setAnalysisError(
+          err instanceof Error
+            ? err.message
+            : 'Erro durante a análise em lote.'
+        );
+      }
+    } finally {
+      if (batchAbortRef.current === controller) {
+        setBatchProgress(null);
+      }
+    }
+  }
+
+  function handleCancelBatch() {
+    batchAbortRef.current?.abort();
+    setBatchProgress(null);
   }
 
   function handleBoardExploreMove(move: {
@@ -591,12 +678,13 @@ export function ReviewWorkspace() {
     (currentMove ? currentMove.fenAfter : parsedGame.initialFen);
 
   const multiPvEnabled = isInSandbox || manualMultiPvEnabled;
+  const isEngineBatchOrGameBusy = isAnalyzing || Boolean(batchProgress);
 
   useEffect(() => {
     if (
       workspaceMode !== 'review' ||
       !multiPvEnabled ||
-      isAnalyzing ||
+      isEngineBatchOrGameBusy ||
       isAutoPlaying
     ) {
       return;
@@ -662,7 +750,7 @@ export function ReviewWorkspace() {
   }, [
     workspaceMode,
     multiPvEnabled,
-    isAnalyzing,
+    isEngineBatchOrGameBusy,
     isAutoPlaying,
     boardFen,
     depth,
@@ -670,19 +758,19 @@ export function ReviewWorkspace() {
 
   const activeMultiPvLines =
     multiPvEnabled &&
-    !isAnalyzing &&
+    !isEngineBatchOrGameBusy &&
     multiPvState.fen === boardFen
       ? multiPvState.lines
       : [];
   const activeMultiPvDepth =
     multiPvEnabled &&
-    !isAnalyzing &&
+    !isEngineBatchOrGameBusy &&
     multiPvState.fen === boardFen
       ? multiPvState.depth
       : 0;
   const activeMultiPvLoading =
     multiPvEnabled &&
-    !isAnalyzing &&
+    !isEngineBatchOrGameBusy &&
     !isAutoPlaying &&
     (multiPvState.fen !== boardFen || multiPvState.loading);
 
@@ -915,8 +1003,15 @@ export function ReviewWorkspace() {
             return next;
           })
         }
-        isAnalyzing={isAnalyzing}
-        progress={progress}
+        isAnalyzing={isEngineBatchOrGameBusy}
+        progress={
+          batchProgress
+            ? {
+                current: batchProgress.currentGameIndex,
+                total: batchProgress.totalGames,
+              }
+            : progress
+        }
         onAnalyze={handleAnalyze}
         onCancelAnalyze={handleCancelAnalyze}
       />
@@ -946,6 +1041,11 @@ export function ReviewWorkspace() {
             fetchError={fetchError}
             searchedUsername={searchedUsername}
             cachedByPgnHash={cachedByPgnHash}
+            batchProgress={batchProgress}
+            onStartBatch={(slice, d) => {
+              void handleStartBatch(slice, d);
+            }}
+            onCancelBatch={handleCancelBatch}
           />
         )}
 
@@ -1237,8 +1337,8 @@ export function ReviewWorkspace() {
             depth={activeMultiPvDepth}
             lines={activeMultiPvLines}
             disabledReason={
-              isAnalyzing
-                ? 'Aguardando conclusão da análise completa...'
+              isEngineBatchOrGameBusy
+                ? 'Aguardando conclusão da análise em andamento...'
                 : isAutoPlaying
                   ? 'Pausado durante o auto-replay.'
                   : null

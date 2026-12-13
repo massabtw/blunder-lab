@@ -1,16 +1,19 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Clock,
   FileText,
   Flame,
+  Layers,
   Loader2,
   Search,
   Timer,
+  X,
   Zap,
 } from 'lucide-react';
 import type { NormalizedGame } from '@/lib/chess/types';
+import type { BatchProgress } from '@/lib/engine/batchAnalyzer';
 import {
   hashPgn,
   type CachedAnalysisEntry,
@@ -33,6 +36,9 @@ interface GamesSidebarProps {
   fetchError: string | null;
   searchedUsername: string | null;
   cachedByPgnHash?: Map<string, CachedAnalysisEntry>;
+  batchProgress?: BatchProgress | null;
+  onStartBatch?: (gamesToAnalyze: NormalizedGame[], depth: 10 | 12) => void;
+  onCancelBatch?: () => void;
 }
 
 const SOURCE_TABS: Array<{ id: ImportTab; label: string }> = [
@@ -133,9 +139,30 @@ export function GamesSidebar({
   fetchError,
   searchedUsername,
   cachedByPgnHash,
+  batchProgress,
+  onStartBatch,
+  onCancelBatch,
 }: GamesSidebarProps) {
   const [username, setUsername] = useState('');
   const [pgnInput, setPgnInput] = useState('');
+  const [batchMenuOpen, setBatchMenuOpen] = useState(false);
+  const [batchCount, setBatchCount] = useState<5 | 10>(5);
+  const [batchDepth, setBatchDepth] = useState<10 | 12>(10);
+  const batchPopoverRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!batchMenuOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (
+        batchPopoverRef.current &&
+        !batchPopoverRef.current.contains(e.target as Node)
+      ) {
+        setBatchMenuOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', handlePointerDown);
+    return () => window.removeEventListener('mousedown', handlePointerDown);
+  }, [batchMenuOpen]);
 
   const filteredGames = games.filter((g) => {
     if (activeTab === 'demo') return g.source === 'demo';
@@ -251,15 +278,130 @@ export function GamesSidebar({
         )}
       </div>
 
-      {/* Scrollable Games List */}
-      <div className="flex items-center justify-between border-b border-zinc-800/80 px-3 py-1.5 text-[10px] font-medium uppercase tracking-wider text-zinc-500">
-        <span>Partidas ({filteredGames.length})</span>
-        {searchedUsername && (activeTab === 'chesscom' || activeTab === 'lichess') && (
-          <span className="truncate font-mono text-zinc-400">
-            @{searchedUsername}
-          </span>
+      {/* Scrollable Games List Header + Batch Review Control */}
+      <div className="relative flex items-center justify-between border-b border-zinc-800/80 px-3 py-1.5 text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span>Partidas ({filteredGames.length})</span>
+          {searchedUsername &&
+            (activeTab === 'chesscom' || activeTab === 'lichess') && (
+              <span className="truncate font-mono text-zinc-400">
+                · @{searchedUsername}
+              </span>
+            )}
+        </div>
+
+        {onStartBatch && filteredGames.length > 0 && !batchProgress && (
+          <div ref={batchPopoverRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setBatchMenuOpen((prev) => !prev)}
+              className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-950 px-2 py-0.5 text-[10px] font-medium normal-case tracking-normal text-zinc-300 transition hover:border-emerald-500/40 hover:text-emerald-200"
+            >
+              <Layers className="h-3 w-3 text-emerald-400" />
+              <span>Analisar em lote</span>
+            </button>
+
+            {batchMenuOpen && (
+              <div className="absolute right-0 top-full z-30 mt-1.5 w-56 rounded-lg border border-zinc-800 bg-[#0c0c10] p-3 normal-case tracking-normal shadow-xl">
+                <div className="mb-2 text-[11px] font-semibold text-zinc-200">
+                  Análise em lote (Worker único)
+                </div>
+
+                <div className="space-y-2.5 text-[11px]">
+                  <div>
+                    <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+                      Quantidade
+                    </div>
+                    <div className="grid grid-cols-2 gap-1 rounded border border-zinc-800 bg-zinc-950 p-0.5">
+                      {([5, 10] as const).map((cnt) => (
+                        <button
+                          key={cnt}
+                          type="button"
+                          onClick={() => setBatchCount(cnt)}
+                          className={`rounded py-1 font-mono text-[11px] font-medium transition ${
+                            batchCount === cnt
+                              ? 'bg-zinc-800 text-zinc-100'
+                              : 'text-zinc-400 hover:text-zinc-200'
+                          }`}
+                        >
+                          {Math.min(cnt, filteredGames.length)} partida
+                          {Math.min(cnt, filteredGames.length) > 1 ? 's' : ''}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+                      Profundidade
+                    </div>
+                    <div className="grid grid-cols-2 gap-1 rounded border border-zinc-800 bg-zinc-950 p-0.5">
+                      {([10, 12] as const).map((d) => (
+                        <button
+                          key={d}
+                          type="button"
+                          onClick={() => setBatchDepth(d)}
+                          className={`rounded py-1 font-mono text-[11px] font-medium transition ${
+                            batchDepth === d
+                              ? 'bg-zinc-800 text-zinc-100'
+                              : 'text-zinc-400 hover:text-zinc-200'
+                          }`}
+                        >
+                          D{d} {d === 10 ? '(Rápida)' : '(Precisa)'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const slice = filteredGames.slice(0, batchCount);
+                      setBatchMenuOpen(false);
+                      onStartBatch(slice, batchDepth);
+                    }}
+                    className="inline-flex h-7 w-full items-center justify-center rounded border border-emerald-500/40 bg-emerald-500/15 text-[11px] font-semibold text-emerald-200 transition hover:bg-emerald-500/25"
+                  >
+                    Iniciar lote ({Math.min(batchCount, filteredGames.length)})
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         )}
       </div>
+
+      {/* Active Batch Progress Strip */}
+      {batchProgress && (
+        <div className="border-b border-zinc-800 bg-zinc-950/90 px-3 py-2">
+          <div className="flex items-center justify-between gap-2 text-[11px]">
+            <span className="inline-flex items-center gap-1.5 font-mono font-semibold tabular-nums text-emerald-300">
+              <Loader2 className="h-3 w-3 animate-spin" />
+              Analisando {batchProgress.currentGameIndex}/
+              {batchProgress.totalGames} · {batchProgress.overallPct}%
+            </span>
+            {onCancelBatch && (
+              <button
+                type="button"
+                onClick={onCancelBatch}
+                className="inline-flex items-center gap-0.5 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[10px] font-medium text-zinc-300 transition hover:border-red-500/40 hover:text-red-300"
+              >
+                <X className="h-3 w-3" />
+                Cancelar
+              </button>
+            )}
+          </div>
+          <div className="mt-1 truncate text-[10px] text-zinc-400">
+            {batchProgress.currentLabel}
+          </div>
+          <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-zinc-900">
+            <div
+              className="h-full rounded-full bg-emerald-400 transition-all duration-300"
+              style={{ width: `${Math.max(4, batchProgress.overallPct)}%` }}
+            />
+          </div>
+        </div>
+      )}
 
       <div className="max-h-56 flex-1 space-y-1.5 overflow-y-auto p-2 lg:max-h-none">
         {filteredGames.length === 0 ? (
