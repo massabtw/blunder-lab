@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
-import { Play, RotateCcw } from 'lucide-react';
+import { Play, RotateCcw, Undo2 } from 'lucide-react';
 import {
   loadSoundEnabled,
   playChessSound,
@@ -35,7 +35,10 @@ import type {
   ParsedGame,
   TacticalTheme,
 } from '@/lib/chess/types';
-import { getStockfishClient } from '@/lib/engine/stockfishClient';
+import {
+  getStockfishClient,
+  type MultiPvLine,
+} from '@/lib/engine/stockfishClient';
 import {
   buildAnalyzedGameRecord,
   clearHistoryStore,
@@ -58,6 +61,7 @@ import { AccuracySummary } from './AccuracySummary';
 import { EvalGraph } from './EvalGraph';
 import { GamesSidebar, type ImportTab } from './GamesSidebar';
 import { MoveList } from './MoveList';
+import { MultiPvPanel } from './MultiPvPanel';
 import { PlaybackDock } from './PlaybackDock';
 import { TopHeader, type WorkspaceMode } from './TopHeader';
 
@@ -99,6 +103,29 @@ interface PvPreviewState {
   lastMove: { from: string; to: string } | null;
 }
 
+interface ExplorationStep {
+  fen: string;
+  from: string;
+  to: string;
+  san: string;
+  moveNumber: number;
+  color: ColorSide;
+}
+
+interface MultiPvLiveState {
+  fen: string;
+  lines: MultiPvLine[];
+  depth: number;
+  loading: boolean;
+}
+
+const EMPTY_MULTIPV_STATE: MultiPvLiveState = {
+  fen: '',
+  lines: [],
+  depth: 0,
+  loading: false,
+};
+
 export function ReviewWorkspace() {
   const [activeTab, setActiveTab] = useState<ImportTab>('demo');
   const [games, setGames] = useState<NormalizedGame[]>(SAMPLE_GAMES);
@@ -111,8 +138,13 @@ export function ReviewWorkspace() {
 
   const [currentPly, setCurrentPly] = useState(0);
   const [orientation, setOrientation] = useState<ColorSide>('w');
-  const [explorationFen, setExplorationFen] = useState<string | null>(null);
+  const [explorationTrail, setExplorationTrail] = useState<ExplorationStep[]>(
+    []
+  );
   const [pvPreview, setPvPreview] = useState<PvPreviewState | null>(null);
+  const [manualMultiPvEnabled, setManualMultiPvEnabled] = useState(false);
+  const [multiPvState, setMultiPvState] =
+    useState<MultiPvLiveState>(EMPTY_MULTIPV_STATE);
 
   const [depth, setDepth] = useState(12);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
@@ -192,7 +224,7 @@ export function ReviewWorkspace() {
       if (!options?.keepAutoPlay) {
         setIsAutoPlaying(false);
       }
-      setExplorationFen(null);
+      setExplorationTrail([]);
       setPvPreview(null);
       setCurrentPly(clamped);
       if (clamped > 0 && clamped !== currentPly) {
@@ -237,7 +269,13 @@ export function ReviewWorkspace() {
         return;
       }
 
-      if (e.key === 'ArrowLeft') {
+      if (e.key === 'Escape') {
+        if (explorationTrail.length > 0 || pvPreview) {
+          e.preventDefault();
+          setExplorationTrail([]);
+          setPvPreview(null);
+        }
+      } else if (e.key === 'ArrowLeft') {
         e.preventDefault();
         selectPly(currentPly - 1);
       } else if (e.key === 'ArrowRight') {
@@ -257,7 +295,14 @@ export function ReviewWorkspace() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [workspaceMode, currentPly, totalPlies, selectPly]);
+  }, [
+    workspaceMode,
+    currentPly,
+    totalPlies,
+    selectPly,
+    explorationTrail.length,
+    pvPreview,
+  ]);
 
   const cachedByPgnHash = useMemo(() => {
     const map = new Map<string, CachedAnalysisEntry>();
@@ -281,8 +326,9 @@ export function ReviewWorkspace() {
     setProgress(null);
     setAnalysis(null);
     setAnalysisError(null);
-    setExplorationFen(null);
+    setExplorationTrail([]);
     setPvPreview(null);
+    setMultiPvState(EMPTY_MULTIPV_STATE);
     setWorkspaceMode('review');
 
     try {
@@ -457,8 +503,12 @@ export function ReviewWorkspace() {
     to: string;
     promotion?: 'q' | 'r' | 'b' | 'n';
   }) {
+    const latestExplore =
+      explorationTrail.length > 0
+        ? explorationTrail[explorationTrail.length - 1]
+        : null;
     const baseFen =
-      explorationFen ??
+      latestExplore?.fen ??
       pvPreview?.fen ??
       (currentPly === 0
         ? parsedGame.initialFen
@@ -466,13 +516,14 @@ export function ReviewWorkspace() {
 
     try {
       const chess = new Chess(baseFen);
+      const moveNumberBefore = chess.moveNumber();
       const played = chess.move(move);
       if (!played) return;
 
       // If the user played the exact next move of the game while not in variation, advance ply!
       const nextGameMove = parsedGame.moves[currentPly];
       if (
-        !explorationFen &&
+        explorationTrail.length === 0 &&
         !pvPreview &&
         nextGameMove &&
         nextGameMove.from === played.from &&
@@ -484,7 +535,18 @@ export function ReviewWorkspace() {
       }
 
       setPvPreview(null);
-      setExplorationFen(chess.fen());
+      setIsAutoPlaying(false);
+      setExplorationTrail((prev) => [
+        ...prev,
+        {
+          fen: chess.fen(),
+          from: played.from,
+          to: played.to,
+          san: played.san,
+          moveNumber: moveNumberBefore,
+          color: played.color,
+        },
+      ]);
       playChessSound(
         soundKindForMove({
           san: played.san,
@@ -498,6 +560,16 @@ export function ReviewWorkspace() {
     }
   }
 
+  function handleUndoExploreStep() {
+    setExplorationTrail((prev) => prev.slice(0, -1));
+  }
+
+  function handlePlayMultiPvCandidate(uci: string) {
+    const parsed = parseUciMove(uci);
+    if (!parsed) return;
+    handleBoardExploreMove(parsed);
+  }
+
   const currentMove =
     currentPly > 0 ? parsedGame.moves[currentPly - 1] ?? null : null;
   const currentAnalyzedMove: AnalyzedMove | null =
@@ -506,12 +578,113 @@ export function ReviewWorkspace() {
   const activePvPreview =
     pvPreview && pvPreview.ply === currentPly ? pvPreview : null;
 
-  const isOverlayPreview = Boolean(explorationFen || activePvPreview);
+  const latestExploreStep =
+    explorationTrail.length > 0
+      ? explorationTrail[explorationTrail.length - 1]
+      : null;
+  const isInSandbox = explorationTrail.length > 0;
+  const isOverlayPreview = Boolean(isInSandbox || activePvPreview);
 
   const boardFen =
-    explorationFen ??
+    latestExploreStep?.fen ??
     activePvPreview?.fen ??
     (currentMove ? currentMove.fenAfter : parsedGame.initialFen);
+
+  const multiPvEnabled = isInSandbox || manualMultiPvEnabled;
+
+  useEffect(() => {
+    if (
+      workspaceMode !== 'review' ||
+      !multiPvEnabled ||
+      isAnalyzing ||
+      isAutoPlaying
+    ) {
+      return;
+    }
+
+    const targetFen = boardFen;
+    const targetDepth = Math.max(depth, 12);
+    const controller = new AbortController();
+
+    const debounceId = window.setTimeout(() => {
+      setMultiPvState((prev) => ({
+        fen: targetFen,
+        lines: prev.fen === targetFen ? prev.lines : [],
+        depth: prev.fen === targetFen ? prev.depth : 0,
+        loading: true,
+      }));
+
+      void getStockfishClient()
+        .analyzePositionMultiPV(targetFen, {
+          depth: targetDepth,
+          multiPv: 3,
+          signal: controller.signal,
+          onUpdate: (lines, currentDepth) => {
+            if (!controller.signal.aborted) {
+              setMultiPvState({
+                fen: targetFen,
+                lines,
+                depth: currentDepth,
+                loading: true,
+              });
+            }
+          },
+        })
+        .then((finalLines) => {
+          if (!controller.signal.aborted) {
+            setMultiPvState({
+              fen: targetFen,
+              lines: finalLines,
+              depth: finalLines[0]?.depth ?? targetDepth,
+              loading: false,
+            });
+          }
+        })
+        .catch((err) => {
+          if (err instanceof DOMException && err.name === 'AbortError') {
+            return;
+          }
+          if (!controller.signal.aborted) {
+            setMultiPvState({
+              fen: targetFen,
+              lines: [],
+              depth: 0,
+              loading: false,
+            });
+          }
+        });
+    }, 150);
+
+    return () => {
+      window.clearTimeout(debounceId);
+      controller.abort();
+    };
+  }, [
+    workspaceMode,
+    multiPvEnabled,
+    isAnalyzing,
+    isAutoPlaying,
+    boardFen,
+    depth,
+  ]);
+
+  const activeMultiPvLines =
+    multiPvEnabled &&
+    !isAnalyzing &&
+    multiPvState.fen === boardFen
+      ? multiPvState.lines
+      : [];
+  const activeMultiPvDepth =
+    multiPvEnabled &&
+    !isAnalyzing &&
+    multiPvState.fen === boardFen
+      ? multiPvState.depth
+      : 0;
+  const activeMultiPvLoading =
+    multiPvEnabled &&
+    !isAnalyzing &&
+    !isAutoPlaying &&
+    (multiPvState.fen !== boardFen || multiPvState.loading);
 
   const material = useMemo(
     () => computeMaterialSummary(boardFen),
@@ -540,7 +713,7 @@ export function ReviewWorkspace() {
     if (pvUci.length === 0) return;
 
     setIsAutoPlaying(false);
-    setExplorationFen(null);
+    setExplorationTrail([]);
 
     try {
       const chess = new Chess(currentAnalyzedMove.fenBefore);
@@ -591,10 +764,25 @@ export function ReviewWorkspace() {
     handlePreviewPvStep(nextIdx);
   }
 
-  const currentEval = analysis
-    ? analysis.positions[Math.min(currentPly, analysis.positions.length - 1)] ??
-      null
-    : null;
+  const currentEval = useMemo(() => {
+    if (multiPvEnabled && activeMultiPvLines.length > 0) {
+      const top = activeMultiPvLines[0];
+      return {
+        cp: top.cp,
+        mate: top.mate,
+        depth: top.depth,
+        bestMoveUci: top.bestMoveUci,
+        bestMoveSan: top.bestMoveSan,
+        pvUci: top.pvUci,
+        pvSan: top.pvSan,
+      };
+    }
+    if (isInSandbox) return null;
+    return analysis
+      ? analysis.positions[Math.min(currentPly, analysis.positions.length - 1)] ??
+          null
+      : null;
+  }, [multiPvEnabled, activeMultiPvLines, isInSandbox, analysis, currentPly]);
 
   const arrows: BoardArrow[] = useMemo(() => {
     if (activePvPreview && currentAnalyzedMove) {
@@ -605,7 +793,28 @@ export function ReviewWorkspace() {
         ? [{ from: nextParsed.from, to: nextParsed.to, kind: 'best' }]
         : [];
     }
-    if (explorationFen || !currentAnalyzedMove) return [];
+
+    if (multiPvEnabled && activeMultiPvLines.length > 0) {
+      const pvArrows: BoardArrow[] = [];
+      const seenSquares = new Set<string>();
+      for (const line of activeMultiPvLines) {
+        const parsed = parseUciMove(line.bestMoveUci);
+        if (!parsed) continue;
+        const sqKey = `${parsed.from}-${parsed.to}`;
+        if (seenSquares.has(sqKey)) continue;
+        seenSquares.add(sqKey);
+        const kind =
+          line.rank === 1 ? 'pv1' : line.rank === 2 ? 'pv2' : 'pv3';
+        pvArrows.push({
+          from: parsed.from,
+          to: parsed.to,
+          kind,
+        });
+      }
+      return pvArrows;
+    }
+
+    if (isInSandbox || !currentAnalyzedMove) return [];
     const list: BoardArrow[] = [];
     const c = currentAnalyzedMove.classification;
 
@@ -625,7 +834,13 @@ export function ReviewWorkspace() {
       }
     }
     return list;
-  }, [activePvPreview, explorationFen, currentAnalyzedMove]);
+  }, [
+    activePvPreview,
+    currentAnalyzedMove,
+    multiPvEnabled,
+    activeMultiPvLines,
+    isInSandbox,
+  ]);
 
   const highlightedSquares: Record<string, SquareHighlightKind> = useMemo(() => {
     if (isOverlayPreview || !currentAnalyzedMove) return {};
@@ -865,9 +1080,14 @@ export function ReviewWorkspace() {
                   lastMove={
                     activePvPreview
                       ? activePvPreview.lastMove
-                      : !explorationFen && currentMove
-                        ? { from: currentMove.from, to: currentMove.to }
-                        : null
+                      : latestExploreStep
+                        ? {
+                            from: latestExploreStep.from,
+                            to: latestExploreStep.to,
+                          }
+                        : currentMove
+                          ? { from: currentMove.from, to: currentMove.to }
+                          : null
                   }
                   moveBadge={moveBadge}
                   arrows={arrows}
@@ -914,23 +1134,61 @@ export function ReviewWorkspace() {
                       : material.blackAdvantage
                   }
                 />
-                {isOverlayPreview && (
+                {activePvPreview && (
                   <button
                     type="button"
                     onClick={() => {
-                      setExplorationFen(null);
+                      setExplorationTrail([]);
                       setPvPreview(null);
                     }}
                     className="ml-2 inline-flex items-center gap-1 rounded border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-200 hover:bg-emerald-500/20"
                   >
                     <RotateCcw className="h-3 w-3" />
-                    {activePvPreview
-                      ? 'Visualizando linha do motor — Voltar'
-                      : 'Voltar à partida'}
+                    Visualizando linha do motor — Voltar
                   </button>
                 )}
               </div>
             </div>
+
+            {/* Sandbox Exploration Banner */}
+            {isInSandbox && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-xs">
+                <div className="flex min-w-0 flex-1 items-center gap-2">
+                  <span className="shrink-0 rounded border border-emerald-500/40 bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-emerald-300">
+                    Exploração Livre
+                  </span>
+                  <span className="truncate font-mono text-[11px] text-zinc-200">
+                    {explorationTrail
+                      .map(
+                        (s) =>
+                          `${s.moveNumber}${s.color === 'w' ? '.' : '...'} ${s.san}`
+                      )
+                      .join(' → ')}
+                  </span>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleUndoExploreStep}
+                    className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 text-[11px] font-medium text-zinc-200 transition hover:bg-zinc-900"
+                  >
+                    <Undo2 className="h-3 w-3" />
+                    Desfazer lance
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setExplorationTrail([]);
+                      setPvPreview(null);
+                    }}
+                    className="inline-flex items-center gap-1 rounded border border-emerald-500/40 bg-zinc-950 px-2 py-0.5 text-[11px] font-medium text-emerald-200 transition hover:bg-emerald-500/20"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    Voltar à partida (Esc)
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* Ergonomic Playback Dock */}
             <PlaybackDock
@@ -944,7 +1202,7 @@ export function ReviewWorkspace() {
                 if (currentPly >= totalPlies) {
                   setCurrentPly(0);
                 }
-                setExplorationFen(null);
+                setExplorationTrail([]);
                 setPvPreview(null);
                 setIsAutoPlaying((prev) => !prev);
               }}
@@ -969,6 +1227,24 @@ export function ReviewWorkspace() {
             bookDeviationPly={analysis?.bookDeviationPly}
             phaseRanges={analysis?.phaseRanges}
             onSelectPly={selectPly}
+          />
+
+          {/* Live Top-3 Multi-PV Engine Lines */}
+          <MultiPvPanel
+            enabled={multiPvEnabled}
+            forcedOn={isInSandbox}
+            isLoading={activeMultiPvLoading}
+            depth={activeMultiPvDepth}
+            lines={activeMultiPvLines}
+            disabledReason={
+              isAnalyzing
+                ? 'Aguardando conclusão da análise completa...'
+                : isAutoPlaying
+                  ? 'Pausado durante o auto-replay.'
+                  : null
+            }
+            onToggle={() => setManualMultiPvEnabled((prev) => !prev)}
+            onPlayCandidateMove={handlePlayMultiPvCandidate}
           />
 
           {/* Analysis error if any */}

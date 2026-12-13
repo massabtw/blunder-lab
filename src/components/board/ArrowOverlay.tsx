@@ -1,7 +1,14 @@
 import React from 'react';
 import type { ColorSide } from '@/lib/chess/types';
 
-export type ArrowKind = 'best' | 'error' | 'hint' | 'opponent';
+export type ArrowKind =
+  | 'best'
+  | 'error'
+  | 'hint'
+  | 'opponent'
+  | 'pv1'
+  | 'pv2'
+  | 'pv3';
 
 export interface BoardArrow {
   from: string;
@@ -19,6 +26,29 @@ const ARROW_COLORS: Record<ArrowKind, string> = {
   error: '#ef4444',
   hint: '#f59e0b',
   opponent: '#60a5fa',
+  pv1: '#10b981',
+  pv2: '#38bdf8',
+  pv3: '#a1a1aa',
+};
+
+const ARROW_STROKE_WIDTH: Record<ArrowKind, number> = {
+  best: 12,
+  error: 12,
+  hint: 12,
+  opponent: 12,
+  pv1: 11,
+  pv2: 9,
+  pv3: 8,
+};
+
+const ARROW_OPACITY: Record<ArrowKind, number> = {
+  best: 0.86,
+  error: 0.86,
+  hint: 0.86,
+  opponent: 0.55,
+  pv1: 0.84,
+  pv2: 0.56,
+  pv3: 0.4,
 };
 
 function squareCenter(
@@ -93,9 +123,9 @@ export function ArrowOverlay({ arrows, orientation }: ArrowOverlayProps) {
             x2={x2}
             y2={y2}
             stroke={ARROW_COLORS[arrow.kind]}
-            strokeWidth="12"
+            strokeWidth={ARROW_STROKE_WIDTH[arrow.kind]}
             strokeLinecap="round"
-            opacity={arrow.kind === 'opponent' ? 0.55 : 0.86}
+            opacity={ARROW_OPACITY[arrow.kind]}
             markerEnd={`url(#arrow-head-${arrow.kind})`}
           />
         );
