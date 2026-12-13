@@ -75,6 +75,11 @@ const CLASSIFICATION_LABEL: Record<
   MoveClassification,
   { label: string; badgeClass: string; borderAccent: string }
 > = {
+  book: {
+    label: 'Livro',
+    badgeClass: 'border-amber-700/50 bg-amber-950/40 text-amber-300',
+    borderAccent: 'border-l-2 border-l-amber-600/70',
+  },
   best: {
     label: 'Melhor lance',
     badgeClass: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300',
@@ -1446,6 +1451,7 @@ export function ReviewWorkspace() {
                 )}
 
                 {currentAnalyzedMove.classification !== 'best' &&
+                  currentAnalyzedMove.classification !== 'book' &&
                   currentAnalyzedMove.evalBefore.bestMoveSan && (
                     <div className="space-y-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">

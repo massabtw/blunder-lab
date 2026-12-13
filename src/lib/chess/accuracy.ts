@@ -104,6 +104,7 @@ export function formatEvalScore(
 
 export interface ClassifyMoveOptions {
   isForced?: boolean;
+  isBookMove?: boolean;
   winProbBefore?: number;
   cpLoss?: number;
   delayedOrLostMate?: boolean;
@@ -115,6 +116,7 @@ export function classifyMove(
   options?: ClassifyMoveOptions
 ): MoveClassification {
   if (options?.isForced) return 'good';
+  if (options?.isBookMove && winDrop < 2) return 'book';
 
   const wpBefore = options?.winProbBefore ?? 50;
   const cpLoss = options?.cpLoss ?? 0;
@@ -123,9 +125,9 @@ export function classifyMove(
   if (isBestMove) return 'best';
   if (!isDecided && winDrop < 1.5 && cpLoss <= 15) return 'best';
 
-  if (winDrop > 20) return 'blunder';
-  if (winDrop > 10) return 'mistake';
-  if (winDrop > 5) return 'inaccuracy';
+  if (winDrop >= 22) return 'blunder';
+  if (winDrop >= 12) return 'mistake';
+  if (winDrop >= 6) return 'inaccuracy';
 
   if (isDecided) {
     if (options?.delayedOrLostMate || cpLoss >= 400) return 'mistake';
@@ -293,6 +295,7 @@ function summarizeSide(
 
   const summary: SideSummary = {
     accuracy: 100,
+    book: 0,
     best: 0,
     good: 0,
     inaccuracy: 0,
@@ -311,6 +314,8 @@ function summarizeSide(
       } else {
         summary.good += 1;
       }
+    } else if (move.classification === 'book') {
+      summary.book = (summary.book ?? 0) + 1;
     } else {
       summary[move.classification] += 1;
     }
@@ -341,6 +346,9 @@ export function buildGameAnalysis(
   const { phases, middlegameStartPly, endgameStartPly } = segmentGamePhases(
     parsed.moves
   );
+
+  const STANDARD_START_PREFIX = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR';
+  let bookSequenceActive = parsed.initialFen.startsWith(STANDARD_START_PREFIX);
 
   const analyzedMoves: AnalyzedMove[] = parsed.moves.map((move, index) => {
     const evalBefore = positions[index];
@@ -375,8 +383,23 @@ export function buildGameAnalysis(
       (!hasWinningMateAfter ||
         Math.abs(evalAfter.mate ?? 0) >= Math.abs(evalBefore.mate ?? 0));
 
+    let isBookMove = false;
+    if (
+      bookSequenceActive &&
+      move.ply <= 8 &&
+      !isForced &&
+      !hadWinningMateBefore &&
+      winDrop < 2 &&
+      cpLoss <= 45
+    ) {
+      isBookMove = true;
+    } else {
+      bookSequenceActive = false;
+    }
+
     const classification = classifyMove(winDrop, isBestMove, {
       isForced,
+      isBookMove,
       winProbBefore,
       cpLoss,
       delayedOrLostMate,

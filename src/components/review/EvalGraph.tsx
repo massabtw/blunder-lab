@@ -23,6 +23,7 @@ const HEIGHT = 116;
 const MID_Y = HEIGHT / 2;
 
 const CLASSIFICATION_TEXT: Record<MoveClassification, string> = {
+  book: 'Livro',
   best: 'Melhor',
   good: 'Bom',
   inaccuracy: 'Imprecisão',
@@ -31,6 +32,7 @@ const CLASSIFICATION_TEXT: Record<MoveClassification, string> = {
 };
 
 const CLASSIFICATION_DOT_COLOR: Record<MoveClassification, string> = {
+  book: 'text-amber-400',
   best: 'text-emerald-400',
   good: 'text-zinc-400',
   inaccuracy: 'text-sky-400',

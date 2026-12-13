@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef } from 'react';
+import { BookOpen } from 'lucide-react';
 import { shouldShowBestStar } from '@/lib/chess/accuracy';
 import type {
   AnalyzedMove,
@@ -19,6 +20,7 @@ const BADGE_MAP: Record<
   MoveClassification,
   { symbol: string; className: string }
 > = {
+  book: { symbol: 'L', className: 'text-amber-500/90' },
   best: { symbol: '★', className: 'text-emerald-400' },
   good: { symbol: '', className: 'text-zinc-500' },
   inaccuracy: { symbol: '?!', className: 'text-sky-400' },
@@ -109,9 +111,14 @@ export function MoveList({
         </span>
         {badge && badge.symbol && (
           <span
-            className={`ml-1.5 inline-flex min-w-[16px] justify-end text-[11px] font-bold ${badge.className}`}
+            title={effectiveClassification === 'book' ? 'Lance de livro' : undefined}
+            className={`ml-1.5 inline-flex min-w-[16px] items-center justify-end text-[11px] font-bold ${badge.className}`}
           >
-            {badge.symbol}
+            {effectiveClassification === 'book' ? (
+              <BookOpen className="h-3 w-3" />
+            ) : (
+              badge.symbol
+            )}
           </span>
         )}
       </button>

@@ -72,6 +72,7 @@ export interface EngineEval {
 }
 
 export type MoveClassification =
+  | 'book'
   | 'best'
   | 'good'
   | 'inaccuracy'
@@ -123,6 +124,7 @@ export interface AnalyzedMove extends ParsedMove {
 
 export interface SideSummary {
   accuracy: number;
+  book?: number;
   best: number;
   good: number;
   inaccuracy: number;

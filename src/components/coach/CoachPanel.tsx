@@ -16,6 +16,7 @@ interface CoachPanelProps {
 }
 
 const SEVERITY_ACCENT: Record<MoveClassification, string> = {
+  book: 'border-amber-700/35',
   best: 'border-emerald-500/30',
   good: 'border-zinc-800',
   inaccuracy: 'border-sky-500/30',

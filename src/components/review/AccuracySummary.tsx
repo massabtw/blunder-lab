@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { BookOpen } from 'lucide-react';
 import type { GameAnalysis, ParsedGame, SideSummary } from '@/lib/chess/types';
 
 interface AccuracySummaryProps {
@@ -56,7 +57,14 @@ function PlayerAccuracyCard({
       </div>
 
       {/* Classification pills */}
-      <div className="mt-2 grid grid-cols-4 gap-1 font-mono text-[10px] tabular-nums">
+      <div className="mt-2 grid grid-cols-5 gap-1 font-mono text-[10px] tabular-nums">
+        <span
+          title="Lances de livro"
+          className="flex items-center justify-center gap-0.5 rounded border border-amber-700/35 bg-amber-950/30 py-0.5 text-amber-400/90"
+        >
+          <BookOpen className="h-2.5 w-2.5" />
+          <span>{summary ? (summary.book ?? 0) : 0}</span>
+        </span>
         <span
           title="Melhores lances"
           className="flex items-center justify-center gap-0.5 rounded border border-emerald-500/20 bg-emerald-500/5 py-0.5 text-emerald-400"

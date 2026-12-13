@@ -2,6 +2,7 @@
 
 import React, { useMemo, useRef, useState } from 'react';
 import { Chess, type Square } from 'chess.js';
+import { BookOpen } from 'lucide-react';
 import type { ColorSide, MoveClassification } from '@/lib/chess/types';
 import { ArrowOverlay, type BoardArrow } from './ArrowOverlay';
 import { BOARD_THEMES, type BoardThemeId } from './boardThemes';
@@ -13,6 +14,7 @@ const MOVE_BADGE_STYLES: Record<
   Exclude<MoveClassification, 'good'>,
   { symbol: string; bg: string; text: string }
 > = {
+  book: { symbol: 'L', bg: '#78350f', text: '#fde68a' },
   best: { symbol: '★', bg: '#10b981', text: '#052e16' },
   inaccuracy: { symbol: '?!', bg: '#38bdf8', text: '#082f49' },
   mistake: { symbol: '?', bg: '#f59e0b', text: '#451a03' },
@@ -412,7 +414,11 @@ export function ChessBoard({
                   }}
                   className="pointer-events-none absolute right-[4%] top-[4%] z-30 flex h-[28%] w-[28%] min-h-[16px] min-w-[16px] items-center justify-center rounded-full border border-[#09090b] font-mono text-[10px] font-extrabold leading-none shadow-md"
                 >
-                  {badgeData.symbol}
+                  {moveBadge?.classification === 'book' ? (
+                    <BookOpen className="h-[58%] w-[58%]" />
+                  ) : (
+                    badgeData.symbol
+                  )}
                 </span>
               )}
             </button>
