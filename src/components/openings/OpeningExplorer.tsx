@@ -5,16 +5,25 @@ import { Chess } from 'chess.js';
 import {
   AlertTriangle,
   BookOpen,
+  CheckCircle2,
   Compass,
+  Eye,
+  GraduationCap,
+  Lightbulb,
   Loader2,
   RotateCcw,
   Search,
   Send,
   Sparkles,
+  XCircle,
 } from 'lucide-react';
+import type { BoardArrow } from '@/components/board/ArrowOverlay';
 import type { BoardThemeId } from '@/components/board/boardThemes';
 import { CapturedMaterialBar } from '@/components/board/CapturedMaterialBar';
-import { ChessBoard } from '@/components/board/ChessBoard';
+import {
+  ChessBoard,
+  type SquareHighlightKind,
+} from '@/components/board/ChessBoard';
 import { PlaybackDock } from '@/components/review/PlaybackDock';
 import { playChessSound, soundKindForMove } from '@/lib/audio/chessSounds';
 import { computeMaterialSummary } from '@/lib/chess/material';
@@ -25,6 +34,14 @@ import {
   type OpeningFamily,
 } from '@/lib/chess/openingsCatalog';
 import type { ColorSide, OpeningGuideResponse } from '@/lib/chess/types';
+import {
+  buildOpeningLineSteps,
+  evaluateDrillAttempt,
+  isPlayerTurnAtPly,
+  loadOpeningDrillStore,
+  recordDrillStepOutcome,
+  type OpeningDrillStore,
+} from '@/lib/openings/drillEngine';
 
 interface OpeningExplorerProps {
   boardTheme: BoardThemeId;
@@ -45,6 +62,19 @@ const FAMILY_FILTERS: Array<{ id: FamilyFilter; label: string }> = [
   { id: 'flank', label: 'Flanco' },
 ];
 
+interface DrillDeviationState {
+  playedSan: string;
+  from: string;
+  to: string;
+  expectedSan: string;
+  expectedFrom: string;
+  expectedTo: string;
+  hintLevel: 0 | 1 | 2;
+  fcoNote: string | null;
+  fcoPage?: number;
+  loadingFco: boolean;
+}
+
 export function OpeningExplorer({
   boardTheme,
   soundEnabled,
@@ -60,6 +90,17 @@ export function OpeningExplorer({
     name: string;
     eco?: string;
   } | null>(null);
+
+  const [stageMode, setStageMode] = useState<'explore' | 'drill'>('explore');
+  const [drillSide, setDrillSide] = useState<ColorSide>(
+    OPENINGS_CATALOG[0].recommendedSide
+  );
+  const [drillStore, setDrillStore] = useState<OpeningDrillStore>({});
+  const [drillStreak, setDrillStreak] = useState(0);
+  const [drillStepMistake, setDrillStepMistake] = useState(false);
+  const [drillDeviation, setDrillDeviation] =
+    useState<DrillDeviationState | null>(null);
+  const [drillCompleted, setDrillCompleted] = useState(false);
 
   const [currentPly, setCurrentPly] = useState(OPENINGS_CATALOG[0].moves.length);
   const [orientation, setOrientation] = useState<ColorSide>('w');
@@ -78,6 +119,13 @@ export function OpeningExplorer({
     null
   );
 
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      setDrillStore(loadOpeningDrillStore());
+    }, 0);
+    return () => window.clearTimeout(id);
+  }, []);
+
   // Sync when user jumps from Review or Raio-X ("Estudar no FCO ->")
   useEffect(() => {
     if (!initialSelection) return;
@@ -89,11 +137,16 @@ export function OpeningExplorer({
       setIsAutoPlaying(false);
       setFreeExploreFen(null);
       setCustomAnswer(null);
+      setStageMode('explore');
+      setDrillDeviation(null);
+      setDrillStepMistake(false);
+      setDrillCompleted(false);
       if (matched) {
         setSelectedItem(matched);
         setCustomTarget(null);
         setCurrentPly(matched.moves.length);
         setOrientation(matched.recommendedSide);
+        setDrillSide(matched.recommendedSide);
       } else if (initialSelection.openingName) {
         setCustomTarget({
           name: initialSelection.openingName,
@@ -117,37 +170,10 @@ export function OpeningExplorer({
   const activeGuide = guideCache[guideKey] ?? null;
 
   // Compute positions for the active opening line
-  const lineSteps = useMemo(() => {
-    const chess = new Chess();
-    const steps: Array<{
-      ply: number;
-      san: string;
-      from: string;
-      to: string;
-      fen: string;
-      captured?: string;
-      isCheck: boolean;
-    }> = [];
-
-    for (let i = 0; i < activeMoves.length; i += 1) {
-      try {
-        const res = chess.move(activeMoves[i]);
-        if (!res) break;
-        steps.push({
-          ply: i + 1,
-          san: res.san,
-          from: res.from,
-          to: res.to,
-          fen: chess.fen(),
-          captured: res.captured,
-          isCheck: chess.inCheck(),
-        });
-      } catch {
-        break;
-      }
-    }
-    return steps;
-  }, [activeMoves]);
+  const lineSteps = useMemo(
+    () => buildOpeningLineSteps(activeMoves),
+    [activeMoves]
+  );
 
   // Auto-fetch FCO guide when opening changes (if not cached)
   useEffect(() => {
@@ -190,9 +216,9 @@ export function OpeningExplorer({
     };
   }, [guideKey, activeName, activeEco, activeMoves, guideCache]);
 
-  // Auto-replay timer
+  // Auto-replay timer (explore mode only)
   useEffect(() => {
-    if (!isAutoPlaying) return;
+    if (!isAutoPlaying || stageMode !== 'explore') return;
     if (currentPly >= lineSteps.length) {
       const stopId = window.setTimeout(() => setIsAutoPlaying(false), 0);
       return () => window.clearTimeout(stopId);
@@ -211,7 +237,47 @@ export function OpeningExplorer({
       });
     }, 700);
     return () => window.clearInterval(timer);
-  }, [isAutoPlaying, currentPly, lineSteps, soundEnabled]);
+  }, [isAutoPlaying, stageMode, currentPly, lineSteps, soundEnabled]);
+
+  // Auto-opponent move in Opening Drill mode (~350ms delay)
+  useEffect(() => {
+    if (stageMode !== 'drill' || lineSteps.length === 0) return;
+    if (currentPly >= lineSteps.length) return;
+    if (isPlayerTurnAtPly(currentPly, drillSide)) return;
+
+    const timer = window.setTimeout(() => {
+      const nextStep = lineSteps[currentPly];
+      if (!nextStep) return;
+      const nextPly = currentPly + 1;
+      setCurrentPly(nextPly);
+      playChessSound(soundKindForMove(nextStep), soundEnabled);
+      if (nextPly >= lineSteps.length) {
+        setDrillCompleted(true);
+      }
+    }, 350);
+
+    return () => window.clearTimeout(timer);
+  }, [stageMode, lineSteps, currentPly, drillSide, soundEnabled]);
+
+  function startDrill(side: ColorSide = drillSide) {
+    setIsAutoPlaying(false);
+    setFreeExploreFen(null);
+    setDrillSide(side);
+    setOrientation(side);
+    setStageMode('drill');
+    setCurrentPly(0);
+    setDrillDeviation(null);
+    setDrillStepMistake(false);
+    setDrillCompleted(false);
+  }
+
+  function switchToExplore() {
+    setStageMode('explore');
+    setDrillDeviation(null);
+    setDrillStepMistake(false);
+    setDrillCompleted(false);
+    setFreeExploreFen(null);
+  }
 
   const filteredCatalog = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
@@ -233,11 +299,21 @@ export function OpeningExplorer({
     setCustomTarget(null);
     setCustomAnswer(null);
     setSelectedItem(item);
-    setCurrentPly(item.moves.length);
+    setDrillDeviation(null);
+    setDrillStepMistake(false);
+    setDrillCompleted(false);
+    setDrillStreak(0);
+    setDrillSide(item.recommendedSide);
     setOrientation(item.recommendedSide);
+    if (stageMode === 'drill') {
+      setCurrentPly(0);
+    } else {
+      setCurrentPly(item.moves.length);
+    }
   }
 
   function selectPly(ply: number) {
+    if (stageMode === 'drill') return;
     const clamped = Math.max(0, Math.min(lineSteps.length, ply));
     setIsAutoPlaying(false);
     setFreeExploreFen(null);
@@ -248,11 +324,129 @@ export function OpeningExplorer({
     }
   }
 
+  async function fetchDeviationFcoExplanation(
+    playedSan: string,
+    expectedSan: string,
+    movesSoFar: string[]
+  ) {
+    try {
+      const q = `Na ${activeName}, após ${movesSoFar.join(' ') || 'início'}, por que o livro recomenda ${expectedSan} em vez de ${playedSan}? Qual é o plano da posição?`;
+      const res = await fetch('/api/opening-guide', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          openingName: activeName,
+          eco: activeEco,
+          moves: movesSoFar.concat(expectedSan),
+          question: q,
+        }),
+      });
+      const data = (await res.json()) as OpeningGuideResponse;
+      if (!res.ok) return;
+      setDrillDeviation((prev) => {
+        if (!prev || prev.playedSan !== playedSan || prev.expectedSan !== expectedSan) {
+          return prev;
+        }
+        return {
+          ...prev,
+          fcoNote: data.answer || data.summary,
+          fcoPage: data.citations[0]?.page,
+          loadingFco: false,
+        };
+      });
+    } catch {
+      setDrillDeviation((prev) =>
+        prev ? { ...prev, loadingFco: false } : null
+      );
+    }
+  }
+
   function handleBoardMove(move: {
     from: string;
     to: string;
     promotion?: 'q' | 'r' | 'b' | 'n';
   }) {
+    if (stageMode === 'drill') {
+      if (
+        drillCompleted ||
+        lineSteps.length === 0 ||
+        !isPlayerTurnAtPly(currentPly, drillSide)
+      ) {
+        return;
+      }
+
+      const startFen =
+        currentPly > 0
+          ? lineSteps[currentPly - 1]?.fen
+          : 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+      if (!startFen) return;
+
+      let playedSan = `${move.from}-${move.to}`;
+      try {
+        const chess = new Chess(startFen);
+        const testRes = chess.move(move);
+        if (!testRes) return;
+        playedSan = testRes.san;
+      } catch {
+        return;
+      }
+
+      const evalRes = evaluateDrillAttempt(lineSteps, currentPly, move);
+      if (evalRes.correct && evalRes.expectedMove) {
+        const nextStore = recordDrillStepOutcome(drillStore, selectedItem.id, {
+          firstTry: !drillStepMistake,
+          completedLine: evalRes.completedLine,
+        });
+        setDrillStore(nextStore);
+        setDrillDeviation(null);
+        setDrillStepMistake(false);
+        setDrillStreak((prev) => prev + 1);
+        setCurrentPly(evalRes.nextPly);
+        playChessSound(soundKindForMove(evalRes.expectedMove), soundEnabled);
+
+        if (evalRes.completedLine) {
+          setDrillCompleted(true);
+          window.setTimeout(() => {
+            playChessSound('puzzle-success', soundEnabled);
+          }, 160);
+        }
+        return;
+      }
+
+      if (evalRes.expectedMove) {
+        const nextStore = recordDrillStepOutcome(drillStore, selectedItem.id, {
+          firstTry: false,
+          completedLine: false,
+        });
+        setDrillStore(nextStore);
+        setDrillStepMistake(true);
+        setDrillStreak(0);
+        playChessSound('puzzle-error', soundEnabled);
+
+        const cachedSummary = activeGuide?.whitePlans[0] || activeGuide?.summary || null;
+        setDrillDeviation({
+          playedSan,
+          from: move.from,
+          to: move.to,
+          expectedSan: evalRes.expectedMove.san,
+          expectedFrom: evalRes.expectedMove.from,
+          expectedTo: evalRes.expectedMove.to,
+          hintLevel: 0,
+          fcoNote: cachedSummary,
+          fcoPage: activeGuide?.citations[0]?.page,
+          loadingFco: true,
+        });
+
+        const movesSoFar = lineSteps.slice(0, currentPly).map((s) => s.san);
+        void fetchDeviationFcoExplanation(
+          playedSan,
+          evalRes.expectedMove.san,
+          movesSoFar
+        );
+      }
+      return;
+    }
+
     const baseFen =
       freeExploreFen ??
       (currentPly > 0
@@ -328,10 +522,43 @@ export function OpeningExplorer({
     currentStep?.fen ??
     'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
+  const drillArrows: BoardArrow[] = useMemo(() => {
+    if (stageMode !== 'drill' || !drillDeviation) return [];
+    const list: BoardArrow[] = [
+      {
+        from: drillDeviation.from,
+        to: drillDeviation.to,
+        kind: 'error',
+      },
+    ];
+    if (drillDeviation.hintLevel >= 2) {
+      list.push({
+        from: drillDeviation.expectedFrom,
+        to: drillDeviation.expectedTo,
+        kind: 'best',
+      });
+    }
+    return list;
+  }, [stageMode, drillDeviation]);
+
+  const drillHighlightedSquares: Record<string, SquareHighlightKind> =
+    useMemo(() => {
+      if (stageMode !== 'drill' || !drillDeviation) return {};
+      const map: Record<string, SquareHighlightKind> = {
+        [drillDeviation.to]: 'error',
+      };
+      if (drillDeviation.hintLevel >= 1) {
+        map[drillDeviation.expectedFrom] = 'hint';
+      }
+      return map;
+    }, [stageMode, drillDeviation]);
+
   const material = useMemo(
     () => computeMaterialSummary(boardFen),
     [boardFen]
   );
+
+  const activeMastery = !customTarget ? drillStore[selectedItem.id] : undefined;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col lg:flex-row lg:overflow-hidden">
@@ -382,6 +609,8 @@ export function OpeningExplorer({
                 setCustomTarget({ name: searchTerm.trim() });
                 setCustomAnswer(null);
                 setFreeExploreFen(null);
+                setStageMode('explore');
+                setDrillDeviation(null);
                 setCurrentPly(0);
               }}
               className="flex w-full items-center justify-center gap-1.5 rounded-md border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] font-medium text-emerald-200 transition hover:bg-emerald-500/20"
@@ -395,6 +624,7 @@ export function OpeningExplorer({
         <div className="max-h-60 flex-1 space-y-1.5 overflow-y-auto p-2 lg:max-h-none">
           {filteredCatalog.map((item) => {
             const active = !customTarget && selectedItem.id === item.id;
+            const mastery = drillStore[item.id];
             return (
               <button
                 key={item.id}
@@ -413,9 +643,23 @@ export function OpeningExplorer({
                   <span className="truncate text-xs font-medium text-zinc-100">
                     {item.namePt}
                   </span>
-                  <span className="shrink-0 rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.2 font-mono text-[10px] text-zinc-400">
-                    {item.eco}
-                  </span>
+                  <div className="flex shrink-0 items-center gap-1">
+                    {mastery && mastery.attempts > 0 && (
+                      <span
+                        title={`Maestria no Drill (${mastery.firstTryCorrect}/${mastery.attempts} de 1ª)`}
+                        className={`rounded border px-1.5 py-0.2 font-mono text-[10px] tabular-nums ${
+                          mastery.masteryPct >= 80
+                            ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                            : 'border-amber-500/30 bg-amber-500/10 text-amber-300'
+                        }`}
+                      >
+                        {mastery.masteryPct}%
+                      </span>
+                    )}
+                    <span className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.2 font-mono text-[10px] text-zinc-400">
+                      {item.eco}
+                    </span>
+                  </div>
                 </div>
                 <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-zinc-500">
                   {item.tagline}
@@ -429,7 +673,7 @@ export function OpeningExplorer({
       {/* Center: Interactive Opening Board */}
       <section className="flex min-w-0 flex-1 flex-col items-center justify-center bg-[#0b0b0f] px-4 py-4 lg:overflow-hidden lg:px-6 lg:py-4">
         <div className="flex w-full max-w-[600px] flex-col gap-2.5 lg:max-w-[min(620px,calc(100vh-205px))]">
-          {/* Header */}
+          {/* Header + Explore / Drill Mode Switcher */}
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-2">
               <Compass className="h-3.5 w-3.5 text-emerald-400" />
@@ -441,91 +685,301 @@ export function OpeningExplorer({
                   {activeEco}
                 </span>
               )}
+              {activeMastery && activeMastery.attempts > 0 && (
+                <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] tabular-nums text-emerald-300">
+                  Maestria {activeMastery.masteryPct}%
+                </span>
+              )}
             </div>
 
-            <CapturedMaterialBar
-              capturedPieces={
-                orientation === 'w'
-                  ? material.capturedByBlack
-                  : material.capturedByWhite
-              }
-              pieceColor={orientation === 'w' ? 'w' : 'b'}
-              advantage={
-                orientation === 'w'
-                  ? material.blackAdvantage
-                  : material.whiteAdvantage
-              }
-            />
+            <div className="flex items-center gap-2">
+              {!customTarget && lineSteps.length > 0 && (
+                <div
+                  className="flex items-center rounded-md border border-zinc-800 bg-zinc-950 p-0.5 text-[11px]"
+                  role="tablist"
+                  aria-label="Modo de estudo da abertura"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={stageMode === 'explore'}
+                    onClick={switchToExplore}
+                    className={`rounded px-2 py-0.5 font-medium transition ${
+                      stageMode === 'explore'
+                        ? 'bg-zinc-800 text-zinc-100'
+                        : 'text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    Explorar
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={stageMode === 'drill'}
+                    onClick={() => startDrill(drillSide)}
+                    className={`inline-flex items-center gap-1 rounded px-2 py-0.5 font-medium transition ${
+                      stageMode === 'drill'
+                        ? 'bg-emerald-500/15 text-emerald-300'
+                        : 'text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    <GraduationCap className="h-3 w-3" />
+                    Treinar Linha (Drill)
+                  </button>
+                </div>
+              )}
+
+              {stageMode === 'explore' && (
+                <CapturedMaterialBar
+                  capturedPieces={
+                    orientation === 'w'
+                      ? material.capturedByBlack
+                      : material.capturedByWhite
+                  }
+                  pieceColor={orientation === 'w' ? 'w' : 'b'}
+                  advantage={
+                    orientation === 'w'
+                      ? material.blackAdvantage
+                      : material.whiteAdvantage
+                  }
+                />
+              )}
+            </div>
           </div>
 
           <ChessBoard
             fen={boardFen}
             orientation={orientation}
             theme={boardTheme}
-            interactive
+            interactive={
+              stageMode === 'explore' ||
+              (!drillCompleted &&
+                lineSteps.length > 0 &&
+                isPlayerTurnAtPly(currentPly, drillSide))
+            }
             lastMove={
               !freeExploreFen && currentStep
                 ? { from: currentStep.from, to: currentStep.to }
                 : null
             }
+            arrows={drillArrows}
+            highlightedSquares={drillHighlightedSquares}
             onMove={handleBoardMove}
           />
 
-          {/* Line chips + Reset exploration */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-1">
-              {lineSteps.map((step) => {
-                const isCurrent = !freeExploreFen && step.ply === currentPly;
-                const movePrefix =
-                  step.ply % 2 === 1 ? `${Math.ceil(step.ply / 2)}.` : '';
-                return (
+          {stageMode === 'drill' ? (
+            <div className="space-y-2 rounded-lg border border-zinc-800 bg-zinc-950/90 p-3 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] font-medium text-zinc-400">
+                    Jogar de:
+                  </span>
+                  <div className="flex items-center rounded border border-zinc-800 bg-[#09090b] p-0.5 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => startDrill('w')}
+                      className={`rounded px-2 py-0.5 transition ${
+                        drillSide === 'w'
+                          ? 'bg-zinc-800 text-zinc-100'
+                          : 'text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      Brancas
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => startDrill('b')}
+                      className={`rounded px-2 py-0.5 transition ${
+                        drillSide === 'b'
+                          ? 'bg-zinc-800 text-zinc-100'
+                          : 'text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      Pretas
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 font-mono text-[11px] tabular-nums">
+                  <span className="text-zinc-400">
+                    Progresso:{' '}
+                    <span className="text-zinc-100">
+                      {currentPly}/{lineSteps.length}
+                    </span>
+                  </span>
+                  <span className="text-zinc-600">·</span>
+                  <span className="text-emerald-400">
+                    Sequência: {drillStreak}
+                  </span>
                   <button
-                    key={step.ply}
                     type="button"
-                    onClick={() => selectPly(step.ply)}
-                    className={`rounded px-1.5 py-0.5 font-mono text-[11px] tabular-nums transition ${
-                      isCurrent
-                        ? 'bg-emerald-500/20 font-semibold text-emerald-200 ring-1 ring-emerald-500/50'
-                        : 'bg-zinc-900 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200'
-                    }`}
+                    onClick={() => startDrill(drillSide)}
+                    className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-[#09090b] px-2 py-0.5 text-zinc-300 transition hover:border-zinc-700 hover:text-zinc-100"
                   >
-                    {movePrefix}
-                    {step.san}
+                    <RotateCcw className="h-3 w-3" />
+                    Reiniciar
                   </button>
-                );
-              })}
+                </div>
+              </div>
+
+              {drillCompleted ? (
+                <div className="flex items-center justify-between gap-2 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-emerald-200">
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+                    <span>
+                      Linha completa da {activeDisplayName}! Excelente retenção.
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => startDrill(drillSide)}
+                    className="shrink-0 rounded border border-emerald-500/40 bg-emerald-500/20 px-2.5 py-1 text-[11px] font-semibold text-emerald-100 hover:bg-emerald-500/30"
+                  >
+                    Treinar novamente
+                  </button>
+                </div>
+              ) : drillDeviation ? (
+                <div className="space-y-2 rounded-md border border-red-500/35 bg-red-500/10 p-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-red-200">
+                      <XCircle className="h-4 w-4 shrink-0 text-red-400" />
+                      <span>
+                        <span className="font-mono font-semibold">
+                          {drillDeviation.playedSan}
+                        </span>{' '}
+                        sai da linha principal. Tente o lance teórico no tabuleiro.
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDrillDeviation((prev) =>
+                            prev && prev.hintLevel < 1
+                              ? { ...prev, hintLevel: 1 }
+                              : prev
+                          )
+                        }
+                        className="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-200 transition hover:bg-amber-500/25"
+                      >
+                        <Lightbulb className="h-3 w-3" />
+                        Ver dica
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDrillDeviation((prev) =>
+                            prev ? { ...prev, hintLevel: 2 } : prev
+                          )
+                        }
+                        className="inline-flex items-center gap-1 rounded border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-200 transition hover:bg-emerald-500/25"
+                      >
+                        <Eye className="h-3 w-3" />
+                        Mostrar lance
+                        {drillDeviation.hintLevel >= 2 &&
+                          ` (${drillDeviation.expectedSan})`}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="rounded border border-zinc-800/90 bg-zinc-950/90 px-2.5 py-2 text-[11px] leading-relaxed text-zinc-300">
+                    <div className="mb-1 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-emerald-400">
+                      <span className="inline-flex items-center gap-1">
+                        <Sparkles className="h-3 w-3" />
+                        Plano no FCO
+                      </span>
+                      {drillDeviation.fcoPage && (
+                        <span className="font-mono text-zinc-400">
+                          FCO · p. {drillDeviation.fcoPage}
+                        </span>
+                      )}
+                    </div>
+                    {drillDeviation.loadingFco && !drillDeviation.fcoNote ? (
+                      <span className="inline-flex items-center gap-1.5 text-zinc-400">
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                        Consultando explicação do FCO...
+                      </span>
+                    ) : (
+                      <p>{drillDeviation.fcoNote}</p>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-center justify-between rounded-md border border-zinc-800 bg-[#09090b] px-3 py-2 text-zinc-300">
+                  <span>
+                    {isPlayerTurnAtPly(currentPly, drillSide)
+                      ? `Sua vez (${drillSide === 'w' ? 'Brancas' : 'Pretas'}) — jogue o próximo lance da linha.`
+                      : 'Adversário jogando a resposta teórica...'}
+                  </span>
+                  <span className="font-mono text-[11px] text-zinc-500">
+                    {lineSteps
+                      .slice(0, currentPly)
+                      .map((s) => s.san)
+                      .join(' ') || 'Posição inicial'}
+                  </span>
+                </div>
+              )}
             </div>
+          ) : (
+            <>
+              {/* Line chips + Reset exploration */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1">
+                  {lineSteps.map((step) => {
+                    const isCurrent = !freeExploreFen && step.ply === currentPly;
+                    const movePrefix =
+                      step.ply % 2 === 1 ? `${Math.ceil(step.ply / 2)}.` : '';
+                    return (
+                      <button
+                        key={step.ply}
+                        type="button"
+                        onClick={() => selectPly(step.ply)}
+                        className={`rounded px-1.5 py-0.5 font-mono text-[11px] tabular-nums transition ${
+                          isCurrent
+                            ? 'bg-emerald-500/20 font-semibold text-emerald-200 ring-1 ring-emerald-500/50'
+                            : 'bg-zinc-900 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200'
+                        }`}
+                      >
+                        {movePrefix}
+                        {step.san}
+                      </button>
+                    );
+                  })}
+                </div>
 
-            {freeExploreFen && (
-              <button
-                type="button"
-                onClick={() => setFreeExploreFen(null)}
-                className="inline-flex items-center gap-1 rounded border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-[11px] text-emerald-200 hover:bg-emerald-500/20"
-              >
-                <RotateCcw className="h-3 w-3" />
-                Voltar à linha
-              </button>
-            )}
-          </div>
+                {freeExploreFen && (
+                  <button
+                    type="button"
+                    onClick={() => setFreeExploreFen(null)}
+                    className="inline-flex items-center gap-1 rounded border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-[11px] text-emerald-200 hover:bg-emerald-500/20"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    Voltar à linha
+                  </button>
+                )}
+              </div>
 
-          <PlaybackDock
-            currentPly={currentPly}
-            totalPlies={lineSteps.length}
-            isExploring={Boolean(freeExploreFen)}
-            isAutoPlaying={isAutoPlaying}
-            onFirst={() => selectPly(0)}
-            onPrev={() => selectPly(currentPly - 1)}
-            onToggleAutoPlay={() => {
-              if (currentPly >= lineSteps.length) setCurrentPly(0);
-              setFreeExploreFen(null);
-              setIsAutoPlaying((prev) => !prev);
-            }}
-            onNext={() => selectPly(currentPly + 1)}
-            onLast={() => selectPly(lineSteps.length)}
-            onFlip={() =>
-              setOrientation((prev) => (prev === 'w' ? 'b' : 'w'))
-            }
-          />
+              <PlaybackDock
+                currentPly={currentPly}
+                totalPlies={lineSteps.length}
+                isExploring={Boolean(freeExploreFen)}
+                isAutoPlaying={isAutoPlaying}
+                onFirst={() => selectPly(0)}
+                onPrev={() => selectPly(currentPly - 1)}
+                onToggleAutoPlay={() => {
+                  if (currentPly >= lineSteps.length) setCurrentPly(0);
+                  setFreeExploreFen(null);
+                  setIsAutoPlaying((prev) => !prev);
+                }}
+                onNext={() => selectPly(currentPly + 1)}
+                onLast={() => selectPly(lineSteps.length)}
+                onFlip={() =>
+                  setOrientation((prev) => (prev === 'w' ? 'b' : 'w'))
+                }
+              />
+            </>
+          )}
         </div>
       </section>
 
