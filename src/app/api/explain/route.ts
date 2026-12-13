@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { formatEvalScore } from '@/lib/chess/accuracy';
 import type { CoachRequest, CoachResponse, FcoCitation } from '@/lib/chess/types';
+import { buildVerifiedBoardFacts } from '@/lib/coach/boardFacts';
 import { analyzeHeuristic } from '@/lib/coach/heuristic';
 import { callGroqChatCompletion } from '@/lib/coach/groqClient';
 import { searchFco } from '@/lib/rag/fcoSearch';
@@ -36,12 +37,14 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // Enrich with FCO excerpts when in opening phase or when opening context is present
+  // Only enrich with FCO excerpts during the opening phase (never middlegame/endgame)
   let citations: FcoCitation[] = [];
   let fcoContextText = '';
   const shouldQueryFco =
     rawBody.phase === 'opening' ||
-    Boolean(rawBody.openingName || rawBody.eco);
+    (rawBody.phase === undefined &&
+      typeof rawBody.moveNumber === 'number' &&
+      rawBody.moveNumber <= 12);
 
   if (shouldQueryFco) {
     const rag = searchFco({
@@ -84,43 +87,42 @@ export async function POST(req: NextRequest) {
     cp: rawBody.evalAfterCp,
     mate: rawBody.evalAfterMate,
   });
-  const pvText =
-    rawBody.pvSan.length > 0 ? rawBody.pvSan.join(' ') : rawBody.bestSan;
+
+  const boardFacts = buildVerifiedBoardFacts(rawBody);
 
   const userPrompt = [
-    `FEN antes do lance: ${rawBody.fen}`,
     `Lado do jogador: ${sideLabel}`,
     rawBody.phase ? `Fase: ${rawBody.phase}` : '',
-    rawBody.openingName
+    shouldQueryFco && rawBody.openingName
       ? `Abertura: ${rawBody.openingName}${rawBody.eco ? ` (${rawBody.eco})` : ''}`
       : '',
     rawBody.themes && rawBody.themes.length > 0
       ? `Temas detectados: ${rawBody.themes.join(', ')}`
       : '',
-    `Lance jogado (${rawBody.classification}): ${rawBody.playedSan}`,
-    `Melhor lance (Stockfish): ${rawBody.bestSan}`,
-    `Linha principal (PV): ${pvText}`,
     `Avaliação: ${beforeScore} -> ${afterScore} (queda de ${rawBody.winDrop.toFixed(1)}% de chance de vitória)`,
+    '',
+    boardFacts.promptText,
     fcoContextText
       ? `\nTrechos relevantes do livro Fundamental Chess Openings (FCO):\n${fcoContextText}`
       : '',
     '',
-    'Explique em português claro e objetivo, em no máximo 4 linhas curtas:',
-    '1) O que o lance jogado cedeu ou permitiu.',
-    '2) Qual é a ideia tática ou posicional do melhor lance.',
+    'Explique em 2 a 3 frases curtas e diretas em português do Brasil (sem listas numeradas), focando no que a punição real do adversário faz e por que o melhor lance evita isso.',
     fcoContextText
-      ? '3) Quando o erro tiver relação com os planos da abertura, conecte brevemente com o livro citando "(Fonte: FCO, p. X)".'
-      : '',
-    'Não use saudações nem repita o FEN.',
+      ? 'Como este lance ocorreu na abertura, conecte brevemente com os trechos do FCO citando "(Fonte: FCO, p. X)" apenas se houver relação direta.'
+      : 'NÃO cite livros nem aberturas (não é fase de abertura).',
   ]
-    .filter(Boolean)
+    .filter((line) => line !== '')
     .join('\n');
 
   try {
     const result = await callGroqChatCompletion({
       apiKey,
-      systemPrompt:
-        'Você é um treinador de xadrez objetivo e direto. Responda sempre em português do Brasil em no máximo 4 linhas.',
+      systemPrompt: [
+        'Você é um treinador de xadrez objetivo e rigoroso com fatos.',
+        'Use EXCLUSIVAMENTE os FATOS VERIFICADOS DO TABULEIRO fornecidos no prompt.',
+        'É PROIBIDO inventar ou supor peças, casas, capturas, cravadas ou ameaças que não estejam descritas explicitamente nos fatos verificados.',
+        'Responda em português brasileiro claro, em 2 a 3 frases curtas e naturais, sem lista numerada robótica e sem saudações.',
+      ].join(' '),
       userPrompt,
       maxTokens: 900,
       timeoutMs: GROQ_TIMEOUT_MS,
