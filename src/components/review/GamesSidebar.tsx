@@ -11,6 +11,10 @@ import {
   Zap,
 } from 'lucide-react';
 import type { NormalizedGame } from '@/lib/chess/types';
+import {
+  hashPgn,
+  type CachedAnalysisEntry,
+} from '@/lib/storage/analysisCache';
 
 export type ImportTab = 'demo' | 'chesscom' | 'lichess' | 'pgn';
 
@@ -28,6 +32,7 @@ interface GamesSidebarProps {
   isFetchingGames: boolean;
   fetchError: string | null;
   searchedUsername: string | null;
+  cachedByPgnHash?: Map<string, CachedAnalysisEntry>;
 }
 
 const SOURCE_TABS: Array<{ id: ImportTab; label: string }> = [
@@ -127,6 +132,7 @@ export function GamesSidebar({
   isFetchingGames,
   fetchError,
   searchedUsername,
+  cachedByPgnHash,
 }: GamesSidebarProps) {
   const [username, setUsername] = useState('');
   const [pgnInput, setPgnInput] = useState('');
@@ -267,6 +273,15 @@ export function GamesSidebar({
             const isSelected = game.id === selectedGameId;
             const badge = getResultBadge(game, searchedUsername);
             const tc = parseTimeControlInfo(game.timeControl);
+            const cached = cachedByPgnHash?.get(hashPgn(game.pgn));
+            const lowerUser = searchedUsername?.trim().toLowerCase();
+            const displayAcc = cached
+              ? lowerUser && game.black.toLowerCase() === lowerUser
+                ? cached.blackAccuracy
+                : cached.playerSide === 'b'
+                  ? cached.blackAccuracy
+                  : cached.whiteAccuracy
+              : null;
 
             return (
               <button
@@ -319,21 +334,32 @@ export function GamesSidebar({
                     {game.eco ? `${game.eco} · ` : ''}
                     {game.opening ?? 'Partida Padrão'}
                   </span>
-                  <span className="inline-flex shrink-0 items-center gap-1 font-mono tabular-nums text-zinc-400">
-                    {tc.category === 'bullet' && (
-                      <Flame className="h-3 w-3 text-amber-400" />
+                  <div className="flex shrink-0 items-center gap-2">
+                    {cached && displayAcc !== null && (
+                      <span
+                        title={`Análise salva em cache (D${cached.depth})`}
+                        className="inline-flex items-center gap-1 font-mono tabular-nums text-emerald-400"
+                      >
+                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                        <span>{displayAcc.toFixed(0)}%</span>
+                      </span>
                     )}
-                    {tc.category === 'blitz' && (
-                      <Zap className="h-3 w-3 text-yellow-400" />
-                    )}
-                    {tc.category === 'rapid' && (
-                      <Timer className="h-3 w-3 text-emerald-400" />
-                    )}
-                    {tc.category === 'other' && (
-                      <Clock className="h-3 w-3 text-zinc-500" />
-                    )}
-                    {tc.label}
-                  </span>
+                    <span className="inline-flex shrink-0 items-center gap-1 font-mono tabular-nums text-zinc-400">
+                      {tc.category === 'bullet' && (
+                        <Flame className="h-3 w-3 text-amber-400" />
+                      )}
+                      {tc.category === 'blitz' && (
+                        <Zap className="h-3 w-3 text-yellow-400" />
+                      )}
+                      {tc.category === 'rapid' && (
+                        <Timer className="h-3 w-3 text-emerald-400" />
+                      )}
+                      {tc.category === 'other' && (
+                        <Clock className="h-3 w-3 text-zinc-500" />
+                      )}
+                      {tc.label}
+                    </span>
+                  </div>
                 </div>
               </button>
             );

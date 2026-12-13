@@ -43,6 +43,13 @@ import {
   upsertAnalyzedGameRecord,
   type AnalyzedGameRecord,
 } from '@/lib/insights/historyStore';
+import {
+  getBestCachedAnalysisForPgn,
+  hashPgn,
+  listCachedAnalyses,
+  saveCachedAnalysis,
+  type CachedAnalysisEntry,
+} from '@/lib/storage/analysisCache';
 import { CoachPanel } from '@/components/coach/CoachPanel';
 import { RaioXDashboard } from '@/components/insights/RaioXDashboard';
 import { OpeningExplorer } from '@/components/openings/OpeningExplorer';
@@ -129,6 +136,7 @@ export function ReviewWorkspace() {
   const [historyRecords, setHistoryRecords] = useState<AnalyzedGameRecord[]>(
     []
   );
+  const [cachedEntries, setCachedEntries] = useState<CachedAnalysisEntry[]>([]);
   const [puzzleThemeTarget, setPuzzleThemeTarget] = useState<{
     theme?: TacticalTheme;
     key: number;
@@ -139,13 +147,33 @@ export function ReviewWorkspace() {
     key: number;
   } | null>(null);
 
+  const selectedPgnHashRef = useRef<string>(hashPgn(SAMPLE_GAMES[0].pgn));
+
   useEffect(() => {
+    selectedPgnHashRef.current = hashPgn(selectedGame.pgn);
+  }, [selectedGame.pgn]);
+
+  useEffect(() => {
+    let active = true;
     const id = window.setTimeout(() => {
       setBoardTheme(loadBoardTheme());
       setSoundEnabled(loadSoundEnabled());
       setHistoryRecords(loadHistoryStore());
+      void listCachedAnalyses().then((entries) => {
+        if (!active) return;
+        setCachedEntries(entries);
+        const match = entries.find(
+          (e) => e.pgnHash === selectedPgnHashRef.current
+        );
+        if (match) {
+          setAnalysis((prev) => prev ?? match.analysis);
+        }
+      });
     }, 0);
-    return () => window.clearTimeout(id);
+    return () => {
+      active = false;
+      window.clearTimeout(id);
+    };
   }, []);
 
   const abortRef = useRef<AbortController | null>(null);
@@ -231,6 +259,22 @@ export function ReviewWorkspace() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [workspaceMode, currentPly, totalPlies, selectPly]);
 
+  const cachedByPgnHash = useMemo(() => {
+    const map = new Map<string, CachedAnalysisEntry>();
+    for (const entry of cachedEntries) {
+      const existing = map.get(entry.pgnHash);
+      if (
+        !existing ||
+        entry.depth > existing.depth ||
+        (entry.depth === existing.depth &&
+          entry.lastAccessedAt > existing.lastAccessedAt)
+      ) {
+        map.set(entry.pgnHash, entry);
+      }
+    }
+    return map;
+  }, [cachedEntries]);
+
   function activateGame(game: NormalizedGame, preferredSide?: ColorSide) {
     abortRef.current?.abort();
     setIsAnalyzing(false);
@@ -243,6 +287,8 @@ export function ReviewWorkspace() {
 
     try {
       const parsed = parsePgnGame(game.pgn, game);
+      const targetHash = hashPgn(game.pgn);
+      selectedPgnHashRef.current = targetHash;
       setSelectedGame(game);
       setParsedGame(parsed);
       setCurrentPly(0);
@@ -252,6 +298,19 @@ export function ReviewWorkspace() {
       } else {
         setOrientation('w');
       }
+
+      const exactCached = cachedEntries.find(
+        (e) => e.pgnHash === targetHash && e.depth === depth
+      );
+      const fallbackCached = exactCached ?? cachedByPgnHash.get(targetHash);
+      if (fallbackCached) {
+        setAnalysis(fallbackCached.analysis);
+      }
+
+      void getBestCachedAnalysisForPgn(game.pgn, depth).then((entry) => {
+        if (!entry || selectedPgnHashRef.current !== targetHash) return;
+        setAnalysis((prev) => prev ?? entry.analysis);
+      });
     } catch (err) {
       setFetchError(
         err instanceof Error ? err.message : 'Erro ao interpretar PGN.'
@@ -363,6 +422,14 @@ export function ReviewWorkspace() {
           playerSide: orientation,
         });
         setHistoryRecords(upsertAnalyzedGameRecord(record));
+        void saveCachedAnalysis({
+          game: selectedGame,
+          parsedGame,
+          analysis: result,
+          playerSide: orientation,
+        }).then(() => {
+          void listCachedAnalyses().then(setCachedEntries);
+        });
       }
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
@@ -663,6 +730,7 @@ export function ReviewWorkspace() {
             isFetchingGames={isFetchingGames}
             fetchError={fetchError}
             searchedUsername={searchedUsername}
+            cachedByPgnHash={cachedByPgnHash}
           />
         )}
 
