@@ -1,6 +1,6 @@
 # BlunderLab
 
-Aplicação web de análise pós-jogo e estudo de xadrez com estética minimalista editorial (dark mode). Importa partidas do **Chess.com**, **Lichess**, **PGN** ou **Partidas Demo**, executa análise lance a lance no navegador com **Stockfish 19 WASM**, classifica fases e temas táticos, explica erros em português via **Groq** com citações locais do livro *Fundamental Chess Openings* (FCO), transforma os próprios *blunders* e *mistakes* em puzzles e acompanha sua evolução no **Meu Raio-X**.
+Aplicação web de análise pós-jogo e bancada diária de estudo de xadrez com estética minimalista editorial (dark mode). Importa partidas do **Chess.com**, **Lichess**, **PGN** ou **Partidas Demo**, executa análise lance a lance e Multi-PV (Top 3) no navegador com **Stockfish 19 WASM**, persiste análises em **IndexedDB**, explica erros em português via **Groq** com citações locais do livro *Fundamental Chess Openings* (FCO), transforma *blunders* e *mistakes* em puzzles multi-partida e treina aberturas em modo **Drill Ativo**.
 
 ---
 
@@ -21,21 +21,28 @@ Aplicação web de análise pós-jogo e estudo de xadrez com estética minimalis
   - **Lichess:** consome NDJSON com PGN e abertura embutidos, normalizando até 15 partidas no mesmo contrato.
   - **PGN & Partidas Demo:** parser sobre `chess.js` + 3 partidas demonstrativas embutidas para uso imediato e offline.
 - **Análise Local via Stockfish WASM (`public/stockfish/` + `src/lib/engine/`):**
-  - Utiliza o build **lite single-threaded** (`stockfish-19-lite-single.js` + `.wasm`) em Web Worker, sem depender de `SharedArrayBuffer` ou headers COOP/COEP.
+  - Utiliza o build **lite single-threaded** (`stockfish-19-lite-single.js` + `.wasm`) em **um único Web Worker serializado**, sem depender de `SharedArrayBuffer` ou headers COOP/COEP.
+  - **Multi-PV Top 3 (`analyzePositionMultiPV`):** emite atualizações progressivas em tempo real das 3 melhores linhas candidatas normalizadas para a perspectiva das Brancas (`setoption name MultiPV value 3`), restaurando automaticamente `MultiPV = 1` antes de análises de partida completa ou em lote.
   - Avalia $N+1$ posições (`fenBefore` + `fenAfter` final), reutilizando a avaliação $i+1$ como `evalAfter` do lance $i$ e `evalBefore` do lance $i+1$.
-  - Normaliza todas as avaliações (`cp` e `mate`) para a perspectiva das Brancas e suporta cancelamento seguro via `AbortSignal`.
+  - **Análise em Lote (`src/lib/engine/batchAnalyzer.ts`):** analisa sequencialmente as `5` ou `10` partidas mais recentes em `D10` ou `D12`, pulando partidas já cacheadas e alimentando automaticamente o **Meu Raio-X** e o **Banco Global de Puzzles**.
+- **Cache Persistente em IndexedDB (`src/lib/storage/analysisCache.ts`):**
+  - Armazena até `50` partidas (política LRU) por hash determinístico do PGN normalizado + profundidade (`${pgnHash}:d${depth}`), com indicadores discretos na sidebar e carregamento instantâneo sem reprocessar o motor.
+- **Modo Exploração Livre ("E se?") & Exportação PGN (`src/components/review/` + `src/lib/chess/exportPgn.ts`):**
+  - Jogar qualquer lance alternativo na Revisão ativa o **Modo Exploração Livre** com trilha de lances, botão **Desfazer lance**, atalho **`Esc`** para retornar, painel **Linhas do Motor (Top 3)** clicável e setas diferenciadas no tabuleiro.
+  - Botão **Exportar PGN** gera arquivo `.pgn` anotado com NAGs (`??`, `?`, `?!`, `!`), avaliações (`[%eval ...]`) e melhores linhas nos comentários, pronto para Lichess e ChessBase.
 - **Tabuleiro Interativo em React + SVG (`src/components/board/`):**
-  - Peças Staunton vetoriais nítidas, clique-para-mover e arrastar-e-soltar via Pointer Events, destaque de lances legais, promoção inline, Eval Bar vertical animada e setas SVG (vermelho para o erro, verde esmeralda para o melhor lance).
-  - Navegação completa por teclado: `←`, `→`, `Home`, `End` e `F` (inverter tabuleiro).
-- **Treinar Meus Erros (`src/components/puzzles/`):**
-  - Extrai `blunder` e `mistake` do jogador, posiciona o tabuleiro antes do erro e oculta a solução.
-  - Filtros dinâmicos por tema tático (`Peça pendurada`, `Garfo`, `Mate perdido`, `Erro de abertura`, etc.) e dica opcional do tema.
+  - Peças Staunton vetoriais nítidas, clique-para-mover e arrastar-e-soltar via Pointer Events, destaque de lances legais, promoção inline, Eval Bar vertical animada e setas SVG (erro, melhor lance e candidatas Multi-PV).
+  - Navegação completa por teclado: `←`, `→`, `Home`, `End`, `F` (inverter tabuleiro) e `Esc` (sair da exploração livre).
+- **Treinar Meus Erros & Banco Global (`src/components/puzzles/`):**
+  - Alterna entre **Partida Atual** e **Banco Global** (agregando `blunder` e `mistake` de todas as partidas analisadas no IndexedDB).
+  - Filtros dinâmicos por tema tático (`Peça pendurada`, `Garfo`, `Mate perdido`, `Erro de abertura`, etc.), filtro **Apenas não resolvidos** e dica opcional do tema.
   - Valida tanto o lance exato do Stockfish quanto alternativas equivalentes rapidamente em `depth: 10`.
   - Dicas progressivas em 3 níveis (casa da peça → seta do melhor lance → reprodução da linha principal) e persistência em `localStorage` (`blunderlab:puzzles:v1`).
-- **Aberturas & FCO (`src/components/openings/` + `/api/opening-guide` + `src/lib/rag/fcoSearch.ts`):**
+- **Aberturas, FCO & Drill Ativo (`src/components/openings/` + `src/lib/openings/drillEngine.ts`):**
   - Catálogo interativo com as principais aberturas (`1.e4`, `1.d4` e Flanco) + busca livre no índice local do *Fundamental Chess Openings* (BM25 + mapeamento de códigos ECO + sinônimos PT→EN).
+  - **Treinar Linha (Drill):** escolha jogar de **Brancas** ou **Pretas** com resposta automática do adversário (~350ms), contador de sequência, maestria `%` persistida em `localStorage` (`blunderlab:opening-drill:v1`) e explicação contextual do **FCO** sempre que houver desvio da teoria.
   - Gera guias estruturados em português (resumo, planos das Brancas e Pretas, estrutura de peões, erros típicos) e responde perguntas livres ("Pergunte ao FCO") com citações de seção e página.
-  - Na revisão da partida, clicar no badge da abertura abre diretamente o guia correspondente no FCO.
+  - Na revisão da partida ou no Raio-X, clicar em `Estudar no FCO →` abre diretamente a abertura correspondente.
 - **Meu Raio-X (`src/components/insights/` + `src/lib/insights/historyStore.ts`):**
   - Persiste localmente (`blunderlab:history:v1`) o histórico das partidas analisadas.
   - Exibe radar/barras de precisão por fase (**Abertura**, **Meio-jogo**, **Final**), ranking dos temas táticos que mais custam pontos e desempenho por abertura com links diretos para treino ou estudo no FCO.

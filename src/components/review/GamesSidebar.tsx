@@ -324,8 +324,9 @@ export function GamesSidebar({
                               : 'text-zinc-400 hover:text-zinc-200'
                           }`}
                         >
-                          {Math.min(cnt, filteredGames.length)} partida
-                          {Math.min(cnt, filteredGames.length) > 1 ? 's' : ''}
+                          {filteredGames.length >= cnt
+                            ? `${cnt} partidas`
+                            : `Até ${cnt} (${filteredGames.length})`}
                         </button>
                       ))}
                     </div>
