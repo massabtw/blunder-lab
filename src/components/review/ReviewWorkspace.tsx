@@ -1491,11 +1491,23 @@ export function ReviewWorkspace() {
                         severity={currentAnalyzedMove.classification}
                         request={{
                           fen: currentAnalyzedMove.fenBefore,
+                          fenAfter: currentAnalyzedMove.fenAfter,
+                          moveNumber: currentAnalyzedMove.moveNumber,
                           playedSan: currentAnalyzedMove.san,
                           playedUci: currentAnalyzedMove.uci,
                           bestSan: currentAnalyzedMove.evalBefore.bestMoveSan,
                           bestUci: currentAnalyzedMove.evalBefore.bestMoveUci,
                           pvSan: currentAnalyzedMove.evalBefore.pvSan,
+                          bestPvUci: currentAnalyzedMove.evalBefore.pvUci,
+                          refutationMove:
+                            currentAnalyzedMove.refutationMove ??
+                            currentAnalyzedMove.evalAfter.bestMoveSan,
+                          refutationPv:
+                            currentAnalyzedMove.refutationPv ??
+                            currentAnalyzedMove.evalAfter.pvSan,
+                          refutationPvUci:
+                            currentAnalyzedMove.refutationPvUci ??
+                            currentAnalyzedMove.evalAfter.pvUci,
                           playerColor: currentAnalyzedMove.color,
                           classification: currentAnalyzedMove.classification,
                           winDrop: currentAnalyzedMove.winDrop,

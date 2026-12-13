@@ -49,6 +49,7 @@ export function extractPuzzles(
       moveNumber: move.moveNumber,
       playerColor,
       fenBefore: move.fenBefore,
+      fenAfter: move.fenAfter,
       opponentLastMove: prevMove
         ? {
             from: prevMove.from,
@@ -62,6 +63,8 @@ export function extractPuzzles(
       bestMoveSan: move.evalBefore.bestMoveSan,
       pvUci: move.evalBefore.pvUci,
       pvSan: move.evalBefore.pvSan,
+      refutationMove: move.refutationMove ?? move.evalAfter.bestMoveSan,
+      refutationPv: move.refutationPv ?? move.evalAfter.pvSan,
       classification: move.classification,
       phase: move.phase,
       themes: move.themes,

@@ -904,11 +904,21 @@ export function PuzzleTrainer({
                     buttonLabel="Explicar erro com Coach"
                     request={{
                       fen: activePuzzle.fenBefore,
+                      fenAfter: activePuzzle.fenAfter,
+                      moveNumber: activePuzzle.moveNumber,
                       playedSan: activePuzzle.playedMoveSan,
                       playedUci: activePuzzle.playedMoveUci,
                       bestSan: activePuzzle.bestMoveSan,
                       bestUci: activePuzzle.bestMoveUci,
                       pvSan: activePuzzle.pvSan,
+                      bestPvUci: activePuzzle.pvUci,
+                      refutationMove:
+                        activePuzzle.refutationMove ??
+                        activePuzzle.evalAfter.bestMoveSan,
+                      refutationPv:
+                        activePuzzle.refutationPv ??
+                        activePuzzle.evalAfter.pvSan,
+                      refutationPvUci: activePuzzle.evalAfter.pvUci,
                       playerColor: activePuzzle.playerColor,
                       classification: activePuzzle.classification,
                       winDrop: activePuzzle.winDrop,

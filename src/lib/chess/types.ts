@@ -113,6 +113,10 @@ export interface AnalyzedMove extends ParsedMove {
   phase: GamePhase;
   themes: TacticalTheme[];
   isBookDeviation?: boolean;
+  refutationMove?: string;
+  refutationMoveUci?: string;
+  refutationPv?: string[];
+  refutationPvUci?: string[];
   accuracy: number;
   classification: MoveClassification;
 }
@@ -149,6 +153,7 @@ export interface PuzzleItem {
   moveNumber: number;
   playerColor: ColorSide;
   fenBefore: string;
+  fenAfter?: string;
   opponentLastMove?: {
     from: string;
     to: string;
@@ -160,6 +165,8 @@ export interface PuzzleItem {
   bestMoveSan: string;
   pvUci: string[];
   pvSan: string[];
+  refutationMove?: string;
+  refutationPv?: string[];
   classification: 'mistake' | 'blunder';
   phase: GamePhase;
   themes: TacticalTheme[];
@@ -208,11 +215,17 @@ export interface OpeningGuideResponse {
 
 export interface CoachRequest {
   fen: string;
+  fenAfter?: string;
+  moveNumber?: number;
   playedSan: string;
   playedUci: string;
   bestSan: string;
   bestUci: string;
   pvSan: string[];
+  bestPvUci?: string[];
+  refutationMove?: string;
+  refutationPv?: string[];
+  refutationPvUci?: string[];
   playerColor: ColorSide;
   classification: MoveClassification;
   winDrop: number;

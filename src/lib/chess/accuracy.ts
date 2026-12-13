@@ -399,6 +399,13 @@ export function buildGameAnalysis(
       cpLoss: Math.round(cpLoss),
     });
 
+    const refutationMoveUci =
+      evalAfter.bestMoveUci || evalAfter.pvUci[0] || '';
+    const refutationMove =
+      evalAfter.bestMoveSan || evalAfter.pvSan[0] || '';
+    const refutationPv = evalAfter.pvSan;
+    const refutationPvUci = evalAfter.pvUci;
+
     return {
       ...move,
       evalBefore,
@@ -410,6 +417,10 @@ export function buildGameAnalysis(
       isForced,
       phase,
       themes,
+      refutationMove,
+      refutationMoveUci,
+      refutationPv,
+      refutationPvUci,
       accuracy,
       classification,
     };
