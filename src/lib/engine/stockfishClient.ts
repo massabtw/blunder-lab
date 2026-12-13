@@ -9,6 +9,15 @@ import type {
   GameAnalysis,
   ParsedGame,
 } from '@/lib/chess/types';
+import {
+  buildMultiPvLines,
+  mergeMultiPvParsedLine,
+  parseUciInfoLine,
+  type MultiPvLine,
+  type ParsedInfoLine,
+} from './uciParser';
+
+export type { MultiPvLine };
 
 export interface AnalyzeGameOptions {
   depth?: number;
@@ -16,40 +25,11 @@ export interface AnalyzeGameOptions {
   onProgress?: (current: number, total: number) => void;
 }
 
-interface ParsedInfoLine {
-  depth: number;
-  cp: number | null;
-  mate: number | null;
-  pv: string[];
-  isBound: boolean;
-}
-
-function parseUciInfoLine(line: string): ParsedInfoLine | null {
-  if (!line.startsWith('info ')) return null;
-  const depthMatch = line.match(/\bdepth\s+(\d+)/);
-  const scoreMatch = line.match(/\bscore\s+(cp|mate)\s+(-?\d+)/);
-  if (!depthMatch || !scoreMatch) return null;
-
-  const depth = Number.parseInt(depthMatch[1], 10);
-  const kind = scoreMatch[1];
-  const rawValue = Number.parseInt(scoreMatch[2], 10);
-  const isBound = /\b(upperbound|lowerbound)\b/.test(line);
-
-  const pvMatch = line.match(/\bpv\s+(.+)$/);
-  const pv = pvMatch
-    ? pvMatch[1]
-        .trim()
-        .split(/\s+/)
-        .filter((tok) => /^[a-h][1-8][a-h][1-8][qrbn]?$/i.test(tok))
-    : [];
-
-  return {
-    depth,
-    cp: kind === 'cp' ? rawValue : null,
-    mate: kind === 'mate' ? rawValue : null,
-    pv,
-    isBound,
-  };
+export interface AnalyzeMultiPvOptions {
+  depth?: number;
+  multiPv?: 1 | 2 | 3;
+  signal?: AbortSignal;
+  onUpdate?: (lines: MultiPvLine[], depth: number) => void;
 }
 
 function getTerminalEval(fen: string): EngineEval | null {
@@ -90,6 +70,7 @@ export class StockfishClient {
   private readyPromise: Promise<void> | null = null;
   private lineListeners = new Set<(line: string) => void>();
   private queue: Promise<void> = Promise.resolve();
+  private currentMultiPv = 1;
 
   private spawnWorker(): Promise<void> {
     if (this.readyPromise && this.worker) {
@@ -179,6 +160,78 @@ export class StockfishClient {
     return run;
   }
 
+  private async setMultiPv(count: number, signal?: AbortSignal): Promise<void> {
+    if (signal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
+    }
+    if (!this.worker || this.currentMultiPv === count) {
+      return;
+    }
+
+    await new Promise<void>((resolve, reject) => {
+      let settled = false;
+
+      const cleanup = () => {
+        this.lineListeners.delete(onReady);
+        signal?.removeEventListener('abort', onAbort);
+        window.clearTimeout(timer);
+      };
+
+      const onAbort = () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(new DOMException('Aborted', 'AbortError'));
+      };
+
+      const onReady = (line: string) => {
+        if (line === 'readyok' && !settled) {
+          settled = true;
+          this.currentMultiPv = count;
+          cleanup();
+          resolve();
+        }
+      };
+
+      const timer = window.setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        this.currentMultiPv = count;
+        cleanup();
+        resolve();
+      }, 3000);
+
+      signal?.addEventListener('abort', onAbort, { once: true });
+      this.lineListeners.add(onReady);
+      this.sendCommand(`setoption name MultiPV value ${count}`);
+      this.sendCommand('isready');
+    });
+  }
+
+  private drainStop(reason: unknown, reject: (err: unknown) => void): void {
+    this.sendCommand('stop');
+
+    let drained = false;
+    const drainTimer = window.setTimeout(() => {
+      if (drained) return;
+      drained = true;
+      this.lineListeners.delete(onDrain);
+      this.dispose();
+      reject(reason);
+    }, 450);
+
+    const onDrain = (line: string) => {
+      if (line.startsWith('bestmove ') && !drained) {
+        drained = true;
+        window.clearTimeout(drainTimer);
+        this.lineListeners.delete(onDrain);
+        reject(reason);
+      }
+    };
+
+    this.lineListeners.add(onDrain);
+  }
+
   private evaluateSingleInternal(
     fen: string,
     depth: number,
@@ -216,27 +269,7 @@ export class StockfishClient {
         if (finished) return;
         finished = true;
         cleanup();
-        this.sendCommand('stop');
-
-        let drained = false;
-        const drainTimer = window.setTimeout(() => {
-          if (drained) return;
-          drained = true;
-          this.lineListeners.delete(onDrain);
-          this.dispose();
-          reject(reason);
-        }, 400);
-
-        const onDrain = (line: string) => {
-          if (line.startsWith('bestmove ') && !drained) {
-            drained = true;
-            window.clearTimeout(drainTimer);
-            this.lineListeners.delete(onDrain);
-            reject(reason);
-          }
-        };
-
-        this.lineListeners.add(onDrain);
+        this.drainStop(reason, reject);
       };
 
       const onAbort = () => {
@@ -307,6 +340,109 @@ export class StockfishClient {
     });
   }
 
+  private evaluateMultiPvInternal(
+    fen: string,
+    depth: number,
+    multiPv: number,
+    signal?: AbortSignal,
+    onUpdate?: (lines: MultiPvLine[], currentDepth: number) => void
+  ): Promise<MultiPvLine[]> {
+    if (signal?.aborted) {
+      return Promise.reject(new DOMException('Aborted', 'AbortError'));
+    }
+
+    const terminal = getTerminalEval(fen);
+    if (terminal) {
+      onUpdate?.([], 0);
+      return Promise.resolve([]);
+    }
+
+    return new Promise<MultiPvLine[]>((resolve, reject) => {
+      if (!this.worker) {
+        reject(new Error('Motor Stockfish não inicializado.'));
+        return;
+      }
+
+      const exactByRank = new Map<number, ParsedInfoLine>();
+      const fallbackByRank = new Map<number, ParsedInfoLine>();
+      let finished = false;
+      let lastEmittedDepth = 0;
+
+      const cleanup = () => {
+        this.lineListeners.delete(onLine);
+        signal?.removeEventListener('abort', onAbort);
+        window.clearTimeout(safetyTimeout);
+      };
+
+      const stopAndDrain = (reason: unknown) => {
+        if (finished) return;
+        finished = true;
+        cleanup();
+        this.drainStop(reason, reject);
+      };
+
+      const onAbort = () => {
+        stopAndDrain(new DOMException('Aborted', 'AbortError'));
+      };
+
+      const safetyTimeout = window.setTimeout(() => {
+        stopAndDrain(new Error('Tempo limite excedido ao analisar linhas Multi-PV.'));
+      }, 25_000);
+
+      const onLine = (line: string) => {
+        if (finished) return;
+
+        const info = parseUciInfoLine(line);
+        if (info) {
+          mergeMultiPvParsedLine(exactByRank, fallbackByRank, info, multiPv);
+
+          if (
+            onUpdate &&
+            info.depth >= 8 &&
+            !info.isBound &&
+            (info.multipv === multiPv || info.depth > lastEmittedDepth)
+          ) {
+            const snapshot = buildMultiPvLines(
+              fen,
+              exactByRank,
+              fallbackByRank,
+              undefined,
+              multiPv
+            );
+            if (snapshot.length > 0) {
+              lastEmittedDepth = Math.max(lastEmittedDepth, info.depth);
+              onUpdate(snapshot, info.depth);
+            }
+          }
+          return;
+        }
+
+        if (line.startsWith('bestmove ')) {
+          finished = true;
+          cleanup();
+
+          const parts = line.split(/\s+/);
+          const rawBest = parts[1] && parts[1] !== '(none)' ? parts[1] : undefined;
+          const lines = buildMultiPvLines(
+            fen,
+            exactByRank,
+            fallbackByRank,
+            rawBest,
+            multiPv
+          );
+          onUpdate?.(lines, lines[0]?.depth ?? depth);
+          resolve(lines);
+        }
+      };
+
+      signal?.addEventListener('abort', onAbort, { once: true });
+      this.lineListeners.add(onLine);
+
+      this.sendCommand(`position fen ${fen}`);
+      this.sendCommand(`go depth ${depth}`);
+    });
+  }
+
   public async evaluatePosition(
     fen: string,
     depth = 12,
@@ -317,7 +453,26 @@ export class StockfishClient {
         throw new DOMException('Aborted', 'AbortError');
       }
       await this.spawnWorker();
+      await this.setMultiPv(1, signal);
       return this.evaluateSingleInternal(fen, depth, signal);
+    });
+  }
+
+  public async analyzePositionMultiPV(
+    fen: string,
+    options: AnalyzeMultiPvOptions = {}
+  ): Promise<MultiPvLine[]> {
+    const depth = options.depth ?? 14;
+    const multiPv = options.multiPv ?? 3;
+    const { signal, onUpdate } = options;
+
+    return this.runSerialized(async () => {
+      if (signal?.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
+      await this.spawnWorker();
+      await this.setMultiPv(multiPv, signal);
+      return this.evaluateMultiPvInternal(fen, depth, multiPv, signal, onUpdate);
     });
   }
 
@@ -334,6 +489,7 @@ export class StockfishClient {
       }
 
       await this.spawnWorker();
+      await this.setMultiPv(1, signal);
       this.sendCommand('ucinewgame');
 
       const fens: string[] = [
@@ -373,6 +529,7 @@ export class StockfishClient {
       this.worker = null;
     }
     this.readyPromise = null;
+    this.currentMultiPv = 1;
   }
 }
 
