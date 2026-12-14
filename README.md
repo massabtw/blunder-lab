@@ -26,10 +26,10 @@ Aplicação web de análise pós-jogo e bancada diária de estudo de xadrez com 
   - Avalia $N+1$ posições (`fenBefore` + `fenAfter` final), reutilizando a avaliação $i+1$ como `evalAfter` do lance $i$ e `evalBefore` do lance $i+1$.
   - **Análise em Lote (`src/lib/engine/batchAnalyzer.ts`):** analisa sequencialmente as `5` ou `10` partidas mais recentes em `D10` ou `D12`, pulando partidas já cacheadas e alimentando automaticamente o **Meu Raio-X** e o **Banco Global de Puzzles**.
 - **Cache Persistente em IndexedDB (`src/lib/storage/analysisCache.ts`):**
-  - Armazena até `50` partidas (política LRU) por hash determinístico do PGN normalizado + profundidade (`${pgnHash}:d${depth}`), com indicadores discretos na sidebar e carregamento instantâneo sem reprocessar o motor.
+  - Armazena até `50` partidas (política LRU) por hash determinístico do PGN normalizado, profundidade e versão do algoritmo (`ANALYSIS_CACHE_VERSION = 2`), invalidando automaticamente caches antigos após atualizações na calibragem de precisão.
 - **Modo Exploração Livre ("E se?") & Exportação PGN (`src/components/review/` + `src/lib/chess/exportPgn.ts`):**
   - Jogar qualquer lance alternativo na Revisão ativa o **Modo Exploração Livre** com trilha de lances, botão **Desfazer lance**, atalho **`Esc`** para retornar, painel **Linhas do Motor (Top 3)** clicável e setas diferenciadas no tabuleiro.
-  - Botão **Exportar PGN** gera arquivo `.pgn` anotado com NAGs (`??`, `?`, `?!`, `!`), avaliações (`[%eval ...]`) e melhores linhas nos comentários, pronto para Lichess e ChessBase.
+  - Botão **Exportar PGN** gera arquivo `.pgn` anotado com NAGs padrão (`$3` para `!!`, `$1` para `!`, `$6` para `?!`, `$2` para `?` e `$4` para `??`), avaliações (`[%eval ...]`) e melhores linhas nos comentários, pronto para Lichess e ChessBase.
 - **Tabuleiro Interativo em React + SVG (`src/components/board/`):**
   - Peças Staunton vetoriais nítidas, clique-para-mover e arrastar-e-soltar via Pointer Events, destaque de lances legais, promoção inline, Eval Bar vertical animada e setas SVG (erro, melhor lance e candidatas Multi-PV).
   - Navegação completa por teclado: `←`, `→`, `Home`, `End`, `F` (inverter tabuleiro) e `Esc` (sair da exploração livre).
@@ -46,25 +46,29 @@ Aplicação web de análise pós-jogo e bancada diária de estudo de xadrez com 
 - **Meu Raio-X (`src/components/insights/` + `src/lib/insights/historyStore.ts`):**
   - Persiste localmente (`blunderlab:history:v1`) o histórico das partidas analisadas.
   - Exibe radar/barras de precisão por fase (**Abertura**, **Meio-jogo**, **Final**), ranking dos temas táticos que mais custam pontos e desempenho por abertura com links diretos para treino ou estudo no FCO.
-- **Coach Tático em Português (`/api/explain` + `src/lib/coach/heuristic.ts`):**
-  - Quando `GROQ_API_KEY` está configurada, consulta o modelo `llama-3.3-70b-versatile` para explicar o que foi cedido e a ideia do melhor lance; em erros de abertura, injeta automaticamente trechos relevantes do FCO com página citada.
+- **Coach Tático em Português (`/api/explain` + `src/lib/coach/boardFacts.ts` + `src/lib/coach/heuristic.ts`):**
+  - Gera **Fatos Verificados do Tabuleiro** via `chess.js` antes de consultar o Groq (peça/casa exata, capturas reais, linha de refutação `refutationPv`, peças sem defesa e sacrifícios `!!`), evitando alucinações sobre peças ou capturas.
+  - Quando `GROQ_API_KEY` está configurada, explica o erro em 2–3 frases diretas em português (ou explica por que o sacrifício tático funciona em lances `!!`); em erros da fase de abertura (`opening` / lances iniciais), injeta automaticamente trechos relevantes do FCO com página citada.
   - Sem chave ou em falhas de rede, ativa automaticamente o analisador heurístico determinístico sobre `chess.js` e sinaliza o modo na interface.
 
 ---
 
-## Fórmulas de Precisão e Classificação
+## Fórmulas de Precisão e Classificação (Estilo CAPS2)
 
 - **Probabilidade de Vitória (estilo Lichess):**
   $$W(cp) = 50 + 50 \cdot \left(\frac{2}{1 + e^{-0.00368208 \cdot cp}} - 1\right)$$
-- **Classificação por queda de probabilidade (`winDrop`):**
-  - `best` (`★`): lance igual ao `bestMove` da engine ou `winDrop < 1.5` e `cpLoss <= 15` fora de posições já decididas/forçadas
-  - `good`: `winDrop <= 5` (ou neutro em posições decididas)
-  - `inaccuracy`: `winDrop <= 10`
-  - `mistake`: `winDrop <= 20`
-  - `blunder`: `winDrop > 20`
+- **Classificação dos lances:**
+  - `brilliant` (`!!` em `#22d3ee`): lance de topo do motor (não `book`/forçado) envolvendo **sacrifício real de peça** (`>= 3` pontos verificado via SEE legal no `chess.js`), mantendo `winProbAfter >= 48%` em posição ainda competitiva (`winProbBefore < 90%`) e com reforço `MultiPV=2`.
+  - `great` (`!` em `#60a5fa`): lance único não-sacrifício em posição crítica (`MultiPV=2` rápido em `depth <= 10`) onde o 2º melhor lance perde `>= 15%` de probabilidade de vitória.
+  - `book` (`Livro`): lances teóricos iniciais dentro da sequência de abertura (`winDrop < 2`, excluídos dos contadores de `★`).
+  - `best` (`★`): lance igual ao `bestMove` da engine ou `winDrop < 1.5` e `cpLoss <= 15` fora de posições já decididas/forçadas.
+  - `good`: `winDrop < 6` (ou neutro em posições decididas).
+  - `inaccuracy` (`?!`): `winDrop >= 6`.
+  - `mistake` (`?`): `winDrop >= 12`.
+  - `blunder` (`??`): `winDrop >= 18`, **ou** permitir mate forçado onde antes não existia (`evalBefore >= -800 cp`), **ou** perder `>= 300 cp` saindo de posição jogável (`|evalBefore| <= 450 cp`).
 - **Precisão da partida (`0–100%`):**
-  $$\text{MoveAccuracy} = \text{clamp}\left(0, 100,\ 103.1668 \cdot e^{-0.04354 \cdot \text{winDrop}} - 3.1669\right)$$
-  Combinada via média ponderada por volatilidade (janela deslizante em `[0.5, 12]`) e média harmônica, excluindo lances forçados e *garbage time*.
+  $$\text{MoveAccuracy} = \text{clamp}\left(0, 100,\ 100 \cdot e^{-0.078 \cdot \text{effectiveDrop}}\right)$$
+  Onde `effectiveDrop` incorpora penalidade por perda de material relevante (`>= 150 cp`) em posições inclinadas/decididas e por permitir mate forçado (`>= 30`). A precisão final combina média ponderada por volatilidade (`0.45 * weightedMean`) e média harmônica (`0.55 * harmonicMean`), excluindo lances forçados e *garbage time*.
 
 ---
 
