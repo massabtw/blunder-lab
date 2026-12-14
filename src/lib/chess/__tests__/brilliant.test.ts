@@ -2,8 +2,15 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Chess } from 'chess.js';
 import { buildGameAnalysis } from '../accuracy.ts';
-import { detectPieceSacrifice, evaluateBrilliantMove, evaluateGreatMove } from '../brilliant.ts';
+import {
+  detectPieceSacrifice,
+  evaluateBrilliantMove,
+  evaluateGreatMove,
+  findThreatenedValuablePieces,
+  hasSafeEscapeMove,
+} from '../brilliant.ts';
 import { exportAnnotatedPgn } from '../exportPgn.ts';
+import { classifyTacticalThemes } from '../themes.ts';
 import type { EngineEval, ParsedGame, ParsedMove } from '../types.ts';
 
 function buildSingleMove(fenBefore: string, san: string, ply = 15): { move: ParsedMove; fenAfter: string } {
@@ -210,12 +217,129 @@ describe('Brilliant (!!) and Great (!) detectors', () => {
 
     const analysis = buildGameAnalysis(parsed, positions, 12, { secondBestByPly });
     assert.equal(analysis.moves[0].classification, 'brilliant');
+    assert.deepEqual(analysis.moves[0].themes, ['Sacrifício tático']);
+    assert.equal(
+      analysis.moves[0].themes.includes('Troca desfavorável'),
+      false
+    );
     assert.equal(analysis.whiteSummary.brilliant, 1);
     assert.equal(analysis.moves[1].classification, 'great');
+    assert.deepEqual(analysis.moves[1].themes, []);
     assert.equal(analysis.blackSummary.great, 1);
 
     const pgnOut = exportAnnotatedPgn(parsed, analysis);
     assert.ok(pgnOut.includes('$3'), 'Expected $3 NAG for Brilliant move in PGN');
     assert.ok(pgnOut.includes('$1'), 'Expected $1 NAG for Great move in PGN');
+  });
+
+  it('excludes desperado Bxd4 after pawn fork d4 on Be3 and Nc3 (classified as best without Troca desfavorável)', () => {
+    // Black's pawn on d4 forks White's Be3 and Nc3. Playing 18.Bxd4 is a desperado/damage-control move, NOT Brilliant!
+    const fenBefore = 'r1bq1rk1/ppp1bppp/5n2/4p3/3pP3/2N1B3/PPQ2PPP/R4RK1 w - - 0 18';
+    const threatened = findThreatenedValuablePieces(fenBefore, 'w');
+    assert.ok(
+      threatened.length >= 2,
+      `Expected >= 2 threatened pieces (Be3 & Nc3), got ${JSON.stringify(threatened)}`
+    );
+
+    const { move } = buildSingleMove(fenBefore, 'Bxd4', 35);
+    const positions: EngineEval[] = [
+      {
+        cp: -180,
+        mate: null,
+        depth: 12,
+        bestMoveUci: move.uci,
+        bestMoveSan: move.san,
+        pvUci: [move.uci, 'e5d4'],
+        pvSan: [move.san, 'exd4'],
+      },
+      {
+        cp: -180,
+        mate: null,
+        depth: 12,
+        bestMoveUci: 'e5d4',
+        bestMoveSan: 'exd4',
+        pvUci: ['e5d4'],
+        pvSan: ['exd4'],
+      },
+    ];
+
+    const parsed: ParsedGame = {
+      id: 'desperado-fork-regression',
+      headers: { white: 'Player', black: 'Opponent', result: '*' },
+      initialFen: fenBefore,
+      moves: [move],
+      pgn: '',
+    };
+
+    const analysis = buildGameAnalysis(parsed, positions, 12);
+    assert.equal(analysis.moves[0].classification, 'best');
+    assert.equal(
+      analysis.moves[0].themes.includes('Troca desfavorável'),
+      false
+    );
+    assert.deepEqual(analysis.moves[0].themes, []);
+  });
+
+  it('excludes trapped single-piece desperado with no safe escape square', () => {
+    // White Na8 is attacked by Kb8 and its only two legal moves (Nxc7, Nxb6) both lose >= 2 points cleanly
+    const trappedFen = 'Nk6/ppp5/1p6/8/8/8/8/4K3 w - - 0 1';
+    assert.equal(hasSafeEscapeMove(trappedFen, 'a8'), false);
+
+    const { move } = buildSingleMove(trappedFen, 'Nxc7', 21);
+    const result = evaluateBrilliantMove({
+      move,
+      winProbBefore: 55,
+      winProbAfter: 55,
+      winDrop: 0,
+      cpLoss: 0,
+      isBestMove: true,
+      isBookMove: false,
+      isForced: false,
+    });
+    assert.equal(result, null);
+  });
+
+  it('rejects sacrifice moves that drop evaluation (e.g. +1.4 -> +1.1) when a better move exists', () => {
+    const fen = 'r1bq1rk1/ppp1bppp/2n1p3/3pP3/3P4/3B1N2/PPP2PPP/RNBQ1RK1 w - - 0 9';
+    const { move } = buildSingleMove(fen, 'Bxh7+', 17);
+
+    const result = evaluateBrilliantMove({
+      move,
+      winProbBefore: 63.0, // ~+1.4
+      winProbAfter: 60.8,  // ~+1.1
+      winDrop: 2.2,
+      cpLoss: 30,
+      isBestMove: false,
+      isBookMove: false,
+      isForced: false,
+    });
+    assert.equal(result, null);
+
+    // Also confirm book moves never receive negative tactical themes
+    const bookThemes = classifyTacticalThemes({
+      move,
+      evalBefore: {
+        cp: 20,
+        mate: null,
+        depth: 12,
+        bestMoveUci: move.uci,
+        bestMoveSan: move.san,
+        pvUci: [move.uci],
+        pvSan: [move.san],
+      },
+      evalAfter: {
+        cp: 15,
+        mate: null,
+        depth: 12,
+        bestMoveUci: 'g8h8',
+        bestMoveSan: 'Kh8',
+        pvUci: ['g8h8'],
+        pvSan: ['Kh8'],
+      },
+      phase: 'opening',
+      classification: 'book',
+      cpLoss: 5,
+    });
+    assert.deepEqual(bookThemes, []);
   });
 });
