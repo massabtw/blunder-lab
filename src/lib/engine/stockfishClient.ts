@@ -2,6 +2,7 @@
 
 import { Chess } from 'chess.js';
 import { buildGameAnalysis } from '@/lib/chess/accuracy';
+import { selectCriticalCandidateIndices } from '@/lib/chess/brilliant';
 import { pvUciToSan, uciToSan } from '@/lib/chess/pgn';
 import type {
   ColorSide,
@@ -513,7 +514,45 @@ export class StockfishClient {
         onProgress?.(i + 1, total);
       }
 
-      return buildGameAnalysis(parsedGame, positions, depth);
+      const candidateIndices = selectCriticalCandidateIndices(parsedGame, positions);
+      const secondBestByPly = new Map<number, EngineEval>();
+
+      if (candidateIndices.length > 0 && depth >= 8) {
+        const checkDepth = Math.min(depth, 10);
+        try {
+          await this.setMultiPv(2, signal);
+          for (const idx of candidateIndices) {
+            if (signal?.aborted) {
+              throw new DOMException('Aborted', 'AbortError');
+            }
+            const move = parsedGame.moves[idx];
+            const lines = await this.evaluateMultiPvInternal(
+              fens[idx],
+              checkDepth,
+              2,
+              signal
+            );
+            const secondLine = lines.find((line) => line.rank === 2);
+            if (secondLine) {
+              secondBestByPly.set(move.ply, {
+                cp: secondLine.cp,
+                mate: secondLine.mate,
+                depth: secondLine.depth,
+                bestMoveUci: secondLine.bestMoveUci,
+                bestMoveSan: secondLine.bestMoveSan,
+                pvUci: secondLine.pvUci,
+                pvSan: secondLine.pvSan,
+              });
+            }
+          }
+        } finally {
+          if (!signal?.aborted) {
+            await this.setMultiPv(1, signal).catch(() => undefined);
+          }
+        }
+      }
+
+      return buildGameAnalysis(parsedGame, positions, depth, { secondBestByPly });
     });
   }
 

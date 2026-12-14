@@ -14,6 +14,8 @@ const MOVE_BADGE_STYLES: Record<
   Exclude<MoveClassification, 'good'>,
   { symbol: string; bg: string; text: string }
 > = {
+  brilliant: { symbol: '!!', bg: '#22d3ee', text: '#083344' },
+  great: { symbol: '!', bg: '#60a5fa', text: '#082f49' },
   book: { symbol: 'L', bg: '#78350f', text: '#fde68a' },
   best: { symbol: '★', bg: '#10b981', text: '#052e16' },
   inaccuracy: { symbol: '?!', bg: '#38bdf8', text: '#082f49' },

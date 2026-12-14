@@ -20,6 +20,8 @@ const BADGE_MAP: Record<
   MoveClassification,
   { symbol: string; className: string }
 > = {
+  brilliant: { symbol: '!!', className: 'text-cyan-400 font-bold' },
+  great: { symbol: '!', className: 'text-blue-400 font-bold' },
   book: { symbol: 'L', className: 'text-amber-500/90' },
   best: { symbol: '★', className: 'text-emerald-400' },
   good: { symbol: '', className: 'text-zinc-500' },

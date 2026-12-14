@@ -1,5 +1,9 @@
 import { Chess } from 'chess.js';
 import {
+  evaluateBrilliantMove,
+  evaluateGreatMove,
+} from './brilliant.ts';
+import {
   classifyTacticalThemes,
   detectBookDeviation,
   segmentGamePhases,
@@ -331,6 +335,8 @@ function summarizeSide(
 
   const summary: SideSummary = {
     accuracy: 100,
+    brilliant: 0,
+    great: 0,
     book: 0,
     best: 0,
     good: 0,
@@ -350,6 +356,10 @@ function summarizeSide(
       } else {
         summary.good += 1;
       }
+    } else if (move.classification === 'brilliant') {
+      summary.brilliant = (summary.brilliant ?? 0) + 1;
+    } else if (move.classification === 'great') {
+      summary.great = (summary.great ?? 0) + 1;
     } else if (move.classification === 'book') {
       summary.book = (summary.book ?? 0) + 1;
     } else {
@@ -367,10 +377,15 @@ function summarizeSide(
  * `positions` must have length `parsed.moves.length + 1`, where
  * `positions[i]` evaluates `moves[i].fenBefore` and `positions[i + 1]` evaluates `moves[i].fenAfter`.
  */
+export interface BuildGameAnalysisOptions {
+  secondBestByPly?: Map<number, EngineEval>;
+}
+
 export function buildGameAnalysis(
   parsed: ParsedGame,
   positions: EngineEval[],
-  depth: number
+  depth: number,
+  options?: BuildGameAnalysisOptions
 ): GameAnalysis {
   if (positions.length < parsed.moves.length + 1) {
     throw new Error(
@@ -385,6 +400,10 @@ export function buildGameAnalysis(
 
   const STANDARD_START_PREFIX = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR';
   let bookSequenceActive = parsed.initialFen.startsWith(STANDARD_START_PREFIX);
+  const prevSacrificeSquareBySide: Record<ColorSide, string | null> = {
+    w: null,
+    b: null,
+  };
 
   const analyzedMoves: AnalyzedMove[] = parsed.moves.map((move, index) => {
     const evalBefore = positions[index];
@@ -448,7 +467,7 @@ export function buildGameAnalysis(
       bookSequenceActive = false;
     }
 
-    const classification = classifyMove(winDrop, isBestMove, {
+    let classification = classifyMove(winDrop, isBestMove, {
       isForced,
       isBookMove,
       winProbBefore,
@@ -458,6 +477,48 @@ export function buildGameAnalysis(
       delayedOrLostMate,
       allowedForcedMate,
     });
+
+    let sacrificeInfo: AnalyzedMove['sacrificeInfo'];
+    if (classification === 'best') {
+      const secondBestEval = options?.secondBestByPly?.get(move.ply);
+      const sacrifice = evaluateBrilliantMove({
+        move,
+        winProbBefore,
+        winProbAfter,
+        winDrop,
+        cpLoss,
+        isBestMove,
+        isBookMove,
+        isForced,
+        secondBestEval,
+        previousSameSideSacrificeSquare: prevSacrificeSquareBySide[move.color],
+      });
+      if (sacrifice) {
+        classification = 'brilliant';
+        sacrificeInfo = sacrifice;
+        prevSacrificeSquareBySide[move.color] = sacrifice.square;
+      } else {
+        prevSacrificeSquareBySide[move.color] = null;
+        if (
+          evaluateGreatMove({
+            move,
+            winProbBefore,
+            winProbAfter,
+            winDrop,
+            cpLoss,
+            isBestMove,
+            isBookMove,
+            isForced,
+            secondBestEval,
+          })
+        ) {
+          classification = 'great';
+        }
+      }
+    } else {
+      prevSacrificeSquareBySide[move.color] = null;
+    }
+
     const accuracy = Number(
       moveAccuracy(winDrop, {
         winProbBefore,
@@ -500,6 +561,7 @@ export function buildGameAnalysis(
       refutationMoveUci,
       refutationPv,
       refutationPvUci,
+      sacrificeInfo,
       accuracy,
       classification,
     };

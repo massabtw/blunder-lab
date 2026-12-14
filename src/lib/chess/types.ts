@@ -72,6 +72,8 @@ export interface EngineEval {
 }
 
 export type MoveClassification =
+  | 'brilliant'
+  | 'great'
   | 'book'
   | 'best'
   | 'good'
@@ -118,12 +120,19 @@ export interface AnalyzedMove extends ParsedMove {
   refutationMoveUci?: string;
   refutationPv?: string[];
   refutationPvUci?: string[];
+  sacrificeInfo?: {
+    piece: string;
+    square: string;
+    valueLoss: number;
+  };
   accuracy: number;
   classification: MoveClassification;
 }
 
 export interface SideSummary {
   accuracy: number;
+  brilliant?: number;
+  great?: number;
   book?: number;
   best: number;
   good: number;

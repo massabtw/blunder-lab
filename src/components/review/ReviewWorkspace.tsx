@@ -75,6 +75,17 @@ const CLASSIFICATION_LABEL: Record<
   MoveClassification,
   { label: string; badgeClass: string; borderAccent: string }
 > = {
+  brilliant: {
+    label: 'Brilhante !!',
+    badgeClass:
+      'border-cyan-400/50 bg-cyan-400/15 text-cyan-300 shadow-[0_0_16px_-4px_rgba(34,211,238,0.45)]',
+    borderAccent: 'border-l-2 border-l-cyan-400',
+  },
+  great: {
+    label: 'Excelente !',
+    badgeClass: 'border-blue-400/50 bg-blue-400/15 text-blue-300',
+    borderAccent: 'border-l-2 border-l-blue-400',
+  },
   book: {
     label: 'Livro',
     badgeClass: 'border-amber-700/50 bg-amber-950/40 text-amber-300',
