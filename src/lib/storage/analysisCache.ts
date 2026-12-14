@@ -4,7 +4,7 @@ const DB_NAME = 'blunderlab-db';
 const DB_VERSION = 1;
 const STORE_NAME = 'analyses';
 const MAX_CACHE_ENTRIES = 50;
-export const ANALYSIS_CACHE_VERSION = 2;
+export const ANALYSIS_CACHE_VERSION = 3;
 
 export interface CachedAnalysisEntry {
   cacheKey: string;

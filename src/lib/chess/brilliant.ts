@@ -65,6 +65,91 @@ function evalToWinProbForSide(evalData: Pick<EngineEval, 'cp' | 'mate'>, side: C
   return side === 'w' ? wpWhite : 100 - wpWhite;
 }
 
+function flipFenTurn(fen: string): string | null {
+  const parts = fen.split(' ');
+  if (parts.length < 4) return null;
+  parts[1] = parts[1] === 'w' ? 'b' : 'w';
+  // Clear en-passant target since it applies only to the original side to move.
+  parts[3] = '-';
+  return parts.join(' ');
+}
+
+/**
+ * Inspects `fenBefore` from the opponent's attacking perspective to find all own
+ * pieces of value >= 3 already hanging/attacked with immediate SEE gain >= 2.
+ */
+export function findThreatenedValuablePieces(
+  fenBefore: string,
+  playerColor: ColorSide
+): Array<{ square: Square; piece: PieceSymbol; seeGain: number }> {
+  const flipped = flipFenTurn(fenBefore);
+  if (!flipped) return [];
+
+  let flippedBoard: Chess;
+  try {
+    flippedBoard = new Chess(flipped);
+  } catch {
+    return [];
+  }
+
+  const oppCaptures = flippedBoard
+    .moves({ verbose: true })
+    .filter((m) => Boolean(m.captured));
+  if (oppCaptures.length === 0) return [];
+
+  const attackedSquares = new Set(oppCaptures.map((m) => m.to));
+  const threatened: Array<{ square: Square; piece: PieceSymbol; seeGain: number }> = [];
+
+  for (const sq of SQUARES) {
+    if (!attackedSquares.has(sq)) continue;
+    const piece = flippedBoard.get(sq);
+    if (!piece || piece.color !== playerColor) continue;
+    if (PIECE_VALUES[piece.type] < 3 || piece.type === 'k') continue;
+
+    const seeGain = computeSquareSeeGain(flipped, sq);
+    if (seeGain >= 2) {
+      threatened.push({ square: sq, piece: piece.type, seeGain });
+    }
+  }
+
+  return threatened;
+}
+
+/**
+ * Checks whether the piece sitting on `square` in `fenBefore` has at least one
+ * legal move to safety without suffering immediate net material loss >= 2.
+ */
+export function hasSafeEscapeMove(fenBefore: string, square: Square): boolean {
+  let board: Chess;
+  try {
+    board = new Chess(fenBefore);
+  } catch {
+    return true;
+  }
+
+  const moves = board.moves({ verbose: true, square });
+  for (const m of moves) {
+    if (m.promotion && m.promotion !== 'q') continue;
+    const next = new Chess(fenBefore);
+    try {
+      next.move(m);
+    } catch {
+      continue;
+    }
+    if (next.isCheckmate()) return true;
+
+    const capVal = m.captured ? PIECE_VALUES[m.captured] : 0;
+    const promoVal = m.promotion ? PIECE_VALUES[m.promotion] - 1 : 0;
+    const immediateGain = capVal + promoVal;
+    const seeOnDest = computeSquareSeeGain(next.fen(), m.to);
+    if (seeOnDest - immediateGain < 2) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 /**
  * Computes Static Exchange Evaluation (SEE) gain for the side to move if it initiates
  * legal captures on `sq` in `fen`. Uses legal `chess.js` moves so pins, discovered
@@ -167,7 +252,10 @@ export function evaluateBrilliantMove(
   ctx: BrilliantContext
 ): { piece: PieceSymbol; square: string; valueLoss: number } | null {
   if (ctx.isBookMove || ctx.isForced || ctx.move.isCheckmate) return null;
-  if (!ctx.isBestMove && ctx.winDrop > 1.5) return null;
+
+  // Require the move to be the top engine choice or practically tied within noise
+  // (never award !! to a sacrifice that drops meaningful eval like +1.4 -> +1.1).
+  if (!ctx.isBestMove && (ctx.cpLoss > 15 || ctx.winDrop > 0.8)) return null;
 
   // Position must neither be already completely won nor lost after the sacrifice.
   if (ctx.winProbBefore >= 90 || ctx.winProbAfter < 48) return null;
@@ -190,11 +278,47 @@ export function evaluateBrilliantMove(
     return null;
   }
 
-  // When MultiPV=2 data is available and the position isn't desperate, confirm the
-  // sacrifice is genuinely superior rather than an unnecessary flashy trade.
-  if (ctx.secondBestEval && ctx.winProbBefore >= 55) {
+  // Anti-desperado filter on fenBefore:
+  // 1. If the player already had 2+ valuable pieces hanging/forked (e.g. pawn fork on
+  //    Be3 and Nc3 followed by 18.Bxd4), a capture with a forked piece is damage control, not !!.
+  // 2. If the sacrificed piece was already under profitable attack before the move and had
+  //    no safe legal escape square (trapped piece), delivering it for a pawn is a desperado, not !!.
+  const threatenedBefore = findThreatenedValuablePieces(
+    ctx.move.fenBefore,
+    ctx.move.color
+  );
+  if (threatenedBefore.length >= 2) {
+    return null;
+  }
+  if (threatenedBefore.length > 0) {
+    const originSquare = (
+      sacrifice.sacrificedSquare === ctx.move.to
+        ? ctx.move.from
+        : sacrifice.sacrificedSquare
+    ) as Square;
+    const originWasThreatened = threatenedBefore.some(
+      (t) => t.square === originSquare
+    );
+    if (
+      originWasThreatened &&
+      !hasSafeEscapeMove(ctx.move.fenBefore, originSquare)
+    ) {
+      return null;
+    }
+  }
+
+  // When MultiPV=2 data is available, ensure the sacrifice is genuinely competitive
+  // with or stronger than #2 (and not clearly inferior or redundant when already ahead).
+  if (ctx.secondBestEval) {
     const secondWp = evalToWinProbForSide(ctx.secondBestEval, ctx.move.color);
-    if (ctx.winProbAfter - secondWp < 2 && ctx.winProbBefore - secondWp < 2) {
+    if (ctx.winProbAfter < secondWp - 1) {
+      return null;
+    }
+    if (
+      ctx.winProbBefore >= 55 &&
+      ctx.winProbAfter - secondWp < 2 &&
+      ctx.winProbBefore - secondWp < 2
+    ) {
       return null;
     }
   }
@@ -245,7 +369,7 @@ export function selectCriticalCandidateIndices(
     const winDrop = Math.max(0, wpBefore - wpAfter);
 
     const isBest = move.uci.toLowerCase() === evalBefore.bestMoveUci.toLowerCase();
-    if (!isBest && winDrop > 1.5) continue;
+    if (!isBest && winDrop > 0.8) continue;
     if (wpBefore >= 92 || wpAfter < 35) continue;
 
     try {
