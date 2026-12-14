@@ -92,7 +92,8 @@ export type TacticalTheme =
   | 'Rei exposto'
   | 'Erro de abertura'
   | 'Troca desfavorável'
-  | 'Final impreciso';
+  | 'Final impreciso'
+  | 'Sacrifício tático';
 
 export interface PhaseAccuracySummary {
   opening: number | null;

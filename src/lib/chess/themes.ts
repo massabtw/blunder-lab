@@ -287,7 +287,15 @@ export function classifyTacticalThemes(params: {
   cpLoss: number;
 }): TacticalTheme[] {
   const { move, evalBefore, evalAfter, phase, classification, cpLoss } = params;
-  if (classification === 'best' || classification === 'good') {
+  if (classification === 'brilliant') {
+    return ['Sacrifício tático'];
+  }
+  if (
+    classification === 'great' ||
+    classification === 'best' ||
+    classification === 'good' ||
+    classification === 'book'
+  ) {
     return [];
   }
 
