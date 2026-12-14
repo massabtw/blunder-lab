@@ -383,9 +383,30 @@ export function buildVerifiedBoardFacts(req: CoachRequest): VerifiedBoardFacts {
   const promptLines = [
     'FATOS VERIFICADOS DO TABULEIRO (USE EXCLUSIVAMENTE ESTES FATOS):',
     `- Lance jogado: ${playedMoveFact}`,
-    `- Punição do adversário a partir da posição resultante (refutationPv): ${refutationFact}`,
-    `- Melhor lance e continuação recomendada (bestMove PV): ${bestMoveFact}`,
   ];
+
+  if (req.classification === 'brilliant' || req.sacrificeInfo) {
+    const sacPieceKey = req.sacrificeInfo?.piece as PieceSymbol | undefined;
+    const sacPieceLabel =
+      (sacPieceKey && PIECE_NAMES_PT[sacPieceKey]) || 'peça';
+    const sacSq = req.sacrificeInfo?.square;
+    const lossPts = req.sacrificeInfo?.valueLoss;
+    promptLines.push(
+      `- Sacrifício brilhante (!!): o lance oferece ${sacPieceLabel}${
+        sacSq ? ` em ${sacSq}` : ''
+      }${
+        lossPts ? ` (déficit material imediato de ~${lossPts} ponto(s))` : ''
+      }, mas o motor confirma que o sacrifício compensa e gera ataque/vantagem real.`
+    );
+    promptLines.push(
+      `- Resposta esperada do adversário e continuação tática: ${refutationFact}`
+    );
+  } else {
+    promptLines.push(
+      `- Punição do adversário a partir da posição resultante (refutationPv): ${refutationFact}`,
+      `- Melhor lance e continuação recomendada (bestMove PV): ${bestMoveFact}`
+    );
+  }
 
   if (tacticalFacts.length > 0) {
     promptLines.push(

@@ -1,8 +1,11 @@
+import type { MoveClassification } from '@/lib/chess/types';
+
 export type ChessSoundKind =
   | 'move'
   | 'capture'
   | 'castle'
   | 'check'
+  | 'brilliant'
   | 'puzzle-success'
   | 'puzzle-error';
 
@@ -102,6 +105,12 @@ export function playChessSound(
         scheduleTone(ctx, 0, 620, 420, 0.11, 'sine', 0.13);
         scheduleTone(ctx, 0.01, 260, 140, 0.07, 'triangle', 0.09);
         break;
+      case 'brilliant':
+        scheduleTone(ctx, 0, 587.33, 587.33, 0.075, 'sine', 0.1);
+        scheduleTone(ctx, 0.055, 739.99, 739.99, 0.075, 'sine', 0.1);
+        scheduleTone(ctx, 0.11, 880, 880, 0.11, 'sine', 0.11);
+        scheduleTone(ctx, 0.165, 1174.66, 1174.66, 0.17, 'triangle', 0.09);
+        break;
       case 'puzzle-success':
         scheduleTone(ctx, 0, 523.25, 523.25, 0.08, 'sine', 0.1);
         scheduleTone(ctx, 0.075, 659.25, 659.25, 0.08, 'sine', 0.11);
@@ -120,7 +129,11 @@ export function soundKindForMove(move: {
   san?: string;
   captured?: string;
   isCheck?: boolean;
+  classification?: MoveClassification;
 }): ChessSoundKind {
+  if (move.classification === 'brilliant') {
+    return 'brilliant';
+  }
   if (move.isCheck || move.san?.endsWith('+') || move.san?.endsWith('#')) {
     return 'check';
   }

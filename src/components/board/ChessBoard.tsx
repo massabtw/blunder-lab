@@ -413,6 +413,10 @@ export function ChessBoard({
                   style={{
                     backgroundColor: badgeData.bg,
                     color: badgeData.text,
+                    boxShadow:
+                      moveBadge?.classification === 'brilliant'
+                        ? '0 0 12px 2px rgba(34, 211, 238, 0.55)'
+                        : undefined,
                   }}
                   className="pointer-events-none absolute right-[4%] top-[4%] z-30 flex h-[28%] w-[28%] min-h-[16px] min-w-[16px] items-center justify-center rounded-full border border-[#09090b] font-mono text-[10px] font-extrabold leading-none shadow-md"
                 >

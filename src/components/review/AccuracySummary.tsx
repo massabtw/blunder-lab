@@ -13,10 +13,14 @@ function PlayerAccuracyCard({
   name,
   side,
   summary,
+  showBrilliant,
+  showGreat,
 }: {
   name: string;
   side: 'w' | 'b';
   summary: SideSummary | null;
+  showBrilliant: boolean;
+  showGreat: boolean;
 }) {
   const accuracy = summary ? summary.accuracy : 0;
   const barColor =
@@ -55,6 +59,30 @@ function PlayerAccuracyCard({
           style={{ width: `${summary ? Math.max(4, accuracy) : 0}%` }}
         />
       </div>
+
+      {/* Optional Brilliant / Great badges when present in the game */}
+      {(showBrilliant || showGreat) && (
+        <div className="mt-2 flex items-center gap-1.5 font-mono text-[10px] tabular-nums">
+          {showBrilliant && (
+            <span
+              title="Lances brilhantes (!!)"
+              className="inline-flex flex-1 items-center justify-center gap-1 rounded border border-cyan-400/35 bg-cyan-400/10 py-0.5 text-cyan-300 shadow-[0_0_12px_-4px_rgba(34,211,238,0.45)]"
+            >
+              <span className="font-bold">!!</span>
+              <span>{summary ? (summary.brilliant ?? 0) : 0}</span>
+            </span>
+          )}
+          {showGreat && (
+            <span
+              title="Lances excelentes / únicos (!)"
+              className="inline-flex flex-1 items-center justify-center gap-1 rounded border border-blue-400/30 bg-blue-400/10 py-0.5 text-blue-300"
+            >
+              <span className="font-bold">!</span>
+              <span>{summary ? (summary.great ?? 0) : 0}</span>
+            </span>
+          )}
+        </div>
+      )}
 
       {/* Classification pills */}
       <div className="mt-2 grid grid-cols-5 gap-1 font-mono text-[10px] tabular-nums">
@@ -145,17 +173,28 @@ export function AccuracySummary({
   parsedGame,
   analysis,
 }: AccuracySummaryProps) {
+  const showBrilliant =
+    (analysis?.whiteSummary.brilliant ?? 0) > 0 ||
+    (analysis?.blackSummary.brilliant ?? 0) > 0;
+  const showGreat =
+    (analysis?.whiteSummary.great ?? 0) > 0 ||
+    (analysis?.blackSummary.great ?? 0) > 0;
+
   return (
     <div className="grid grid-cols-2 divide-x divide-zinc-800 border-b border-zinc-800 bg-[#09090b]">
       <PlayerAccuracyCard
         name={parsedGame.headers.white}
         side="w"
         summary={analysis?.whiteSummary ?? null}
+        showBrilliant={showBrilliant}
+        showGreat={showGreat}
       />
       <PlayerAccuracyCard
         name={parsedGame.headers.black}
         side="b"
         summary={analysis?.blackSummary ?? null}
+        showBrilliant={showBrilliant}
+        showGreat={showGreat}
       />
     </div>
   );

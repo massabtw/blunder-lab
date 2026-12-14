@@ -248,6 +248,11 @@ export interface CoachRequest {
   eco?: string;
   phase?: GamePhase;
   themes?: TacticalTheme[];
+  sacrificeInfo?: {
+    piece: string;
+    square: string;
+    valueLoss: number;
+  };
 }
 
 export interface CoachResponse {

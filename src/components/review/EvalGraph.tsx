@@ -267,9 +267,11 @@ export function EvalGraph({
             />
           )}
 
-          {/* Blunder and Mistake markers */}
+          {/* Brilliant, Blunder and Mistake markers */}
           {moves.map((m) => {
             if (
+              m.classification !== 'brilliant' &&
+              m.classification !== 'great' &&
               m.classification !== 'blunder' &&
               m.classification !== 'mistake'
             ) {
@@ -278,15 +280,27 @@ export function EvalGraph({
             const pt = points[m.ply];
             if (!pt) return null;
             const color =
-              m.classification === 'blunder' ? '#ef4444' : '#f59e0b';
+              m.classification === 'brilliant'
+                ? '#22d3ee'
+                : m.classification === 'great'
+                  ? '#60a5fa'
+                  : m.classification === 'blunder'
+                    ? '#ef4444'
+                    : '#f59e0b';
             return (
               <circle
                 key={m.ply}
                 cx={pt.x}
                 cy={pt.y}
-                r={currentPly === m.ply || hoverPly === m.ply ? 4.8 : 3.1}
+                r={
+                  currentPly === m.ply || hoverPly === m.ply
+                    ? 4.8
+                    : m.classification === 'brilliant'
+                      ? 3.7
+                      : 3.1
+                }
                 fill={color}
-                stroke="#09090b"
+                stroke={m.classification === 'brilliant' ? '#ecfeff' : '#09090b'}
                 strokeWidth="1.2"
               />
             );

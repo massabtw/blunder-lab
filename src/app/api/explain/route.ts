@@ -106,7 +106,9 @@ export async function POST(req: NextRequest) {
       ? `\nTrechos relevantes do livro Fundamental Chess Openings (FCO):\n${fcoContextText}`
       : '',
     '',
-    'Explique em 2 a 3 frases curtas e diretas em português do Brasil (sem listas numeradas), focando no que a punição real do adversário faz e por que o melhor lance evita isso.',
+    rawBody.classification === 'brilliant'
+      ? 'Este é um LANCE BRILHANTE (!!). Explique em 2 a 3 frases curtas e diretas em português do Brasil (sem listas numeradas) por que o sacrifício funciona taticamente e qual a compensação/ataque gerado na continuação.'
+      : 'Explique em 2 a 3 frases curtas e diretas em português do Brasil (sem listas numeradas), focando no que a punição real do adversário faz e por que o melhor lance evita isso.',
     fcoContextText
       ? 'Como este lance ocorreu na abertura, conecte brevemente com os trechos do FCO citando "(Fonte: FCO, p. X)" apenas se houver relação direta.'
       : 'NÃO cite livros nem aberturas (não é fase de abertura).',

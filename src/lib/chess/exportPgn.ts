@@ -1,4 +1,3 @@
-import { shouldShowBestStar } from './accuracy.ts';
 import type { AnalyzedMove, EngineEval, GameAnalysis, ParsedGame } from './types.ts';
 
 function formatEvalTag(ev: EngineEval): string | null {
@@ -13,10 +12,11 @@ function formatEvalTag(ev: EngineEval): string | null {
 }
 
 function classificationToNag(move: AnalyzedMove): string | null {
+  if (move.classification === 'brilliant') return '$3';
+  if (move.classification === 'great') return '$1';
   if (move.classification === 'blunder') return '$4';
   if (move.classification === 'mistake') return '$2';
   if (move.classification === 'inaccuracy') return '$6';
-  if (move.classification === 'best' && shouldShowBestStar(move)) return '$1';
   return null;
 }
 
@@ -31,7 +31,14 @@ function buildMoveComment(move: AnalyzedMove): string | null {
     parts.push(evalTag);
   }
 
-  if (
+  if (move.classification === 'brilliant') {
+    const pvLine = move.evalBefore.pvSan.slice(0, 4).join(' ');
+    parts.push(
+      pvLine ? `Brilhante (!!): ${pvLine}` : 'Sacrifício brilhante (!!)'
+    );
+  } else if (move.classification === 'great') {
+    parts.push('Lance único (!)');
+  } else if (
     move.classification === 'inaccuracy' ||
     move.classification === 'mistake' ||
     move.classification === 'blunder'

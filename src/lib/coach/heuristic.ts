@@ -76,6 +76,13 @@ export function analyzeHeuristic(req: CoachRequest): string {
   const pvLine =
     req.pvSan.length > 0 ? req.pvSan.slice(0, 4).join(' ') : req.bestSan;
 
+  if (req.classification === 'brilliant') {
+    const sacSq = req.sacrificeInfo?.square
+      ? ` em ${req.sacrificeInfo.square}`
+      : '';
+    return `Sacrifício brilhante (!!): ${req.playedSan} oferece material${sacSq} de forma calculada (${evalAfterLabel}).\nA continuação do motor confirma a compensação tática com ${pvLine}.`;
+  }
+
   // 1. Check mate missed or mate allowed
   if (isOpponentWinningMate(req.evalAfterMate, req.playerColor)) {
     const mateIn = Math.abs(req.evalAfterMate ?? 1);

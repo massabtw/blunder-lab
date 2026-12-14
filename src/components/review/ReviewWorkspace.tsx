@@ -254,12 +254,19 @@ export function ReviewWorkspace() {
       setCurrentPly(clamped);
       if (clamped > 0 && clamped !== currentPly) {
         const move = parsedGame.moves[clamped - 1];
+        const analyzedMove = analysis?.moves[clamped - 1];
         if (move) {
-          playChessSound(soundKindForMove(move), soundEnabled);
+          playChessSound(
+            soundKindForMove({
+              ...move,
+              classification: analyzedMove?.classification,
+            }),
+            soundEnabled
+          );
         }
       }
     },
-    [totalPlies, currentPly, parsedGame.moves, soundEnabled]
+    [totalPlies, currentPly, parsedGame.moves, analysis?.moves, soundEnabled]
   );
 
   useEffect(() => {
@@ -1461,8 +1468,77 @@ export function ReviewWorkspace() {
                   </div>
                 )}
 
+                {currentAnalyzedMove.classification === 'brilliant' && (
+                  <div className="space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-cyan-400/25 bg-cyan-400/5 px-2.5 py-1.5">
+                      <span className="text-[11px] font-medium text-cyan-200">
+                        Sacrifício tático calculado
+                        {currentAnalyzedMove.sacrificeInfo?.square
+                          ? ` em ${currentAnalyzedMove.sacrificeInfo.square}`
+                          : ''}
+                      </span>
+                      {currentAnalyzedMove.evalBefore.pvSan.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={handleSimulateNextPvStep}
+                          className="inline-flex items-center gap-1 rounded border border-cyan-400/40 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-cyan-200 transition hover:bg-cyan-400/15"
+                        >
+                          <Play className="h-2.5 w-2.5 fill-current text-cyan-400" />
+                          {activePvPreview ? 'Avançar PV' : 'Ver continuação'}
+                        </button>
+                      )}
+                    </div>
+
+                    <CoachPanel
+                      cacheKey={`${parsedGame.id}:${currentAnalyzedMove.ply}`}
+                      severity="brilliant"
+                      buttonLabel="Explicar sacrifício (!!)"
+                      request={{
+                        fen: currentAnalyzedMove.fenBefore,
+                        fenAfter: currentAnalyzedMove.fenAfter,
+                        moveNumber: currentAnalyzedMove.moveNumber,
+                        playedSan: currentAnalyzedMove.san,
+                        playedUci: currentAnalyzedMove.uci,
+                        bestSan: currentAnalyzedMove.evalBefore.bestMoveSan,
+                        bestUci: currentAnalyzedMove.evalBefore.bestMoveUci,
+                        pvSan: currentAnalyzedMove.evalBefore.pvSan,
+                        bestPvUci: currentAnalyzedMove.evalBefore.pvUci,
+                        refutationMove:
+                          currentAnalyzedMove.refutationMove ??
+                          currentAnalyzedMove.evalAfter.bestMoveSan,
+                        refutationPv:
+                          currentAnalyzedMove.refutationPv ??
+                          currentAnalyzedMove.evalAfter.pvSan,
+                        refutationPvUci:
+                          currentAnalyzedMove.refutationPvUci ??
+                          currentAnalyzedMove.evalAfter.pvUci,
+                        playerColor: currentAnalyzedMove.color,
+                        classification: currentAnalyzedMove.classification,
+                        winDrop: currentAnalyzedMove.winDrop,
+                        evalBeforeCp: currentAnalyzedMove.evalBefore.cp,
+                        evalBeforeMate: currentAnalyzedMove.evalBefore.mate,
+                        evalAfterCp: currentAnalyzedMove.evalAfter.cp,
+                        evalAfterMate: currentAnalyzedMove.evalAfter.mate,
+                        openingName: parsedGame.headers.opening,
+                        eco: parsedGame.headers.eco,
+                        phase: currentAnalyzedMove.phase,
+                        themes: currentAnalyzedMove.themes,
+                        sacrificeInfo: currentAnalyzedMove.sacrificeInfo,
+                      }}
+                    />
+                  </div>
+                )}
+
+                {currentAnalyzedMove.classification === 'great' && (
+                  <p className="rounded border border-blue-400/25 bg-blue-400/5 px-2.5 py-1.5 text-[11px] text-blue-200">
+                    Lance único (!) — única continuação que mantém ou vira a posição.
+                  </p>
+                )}
+
                 {currentAnalyzedMove.classification !== 'best' &&
                   currentAnalyzedMove.classification !== 'book' &&
+                  currentAnalyzedMove.classification !== 'brilliant' &&
+                  currentAnalyzedMove.classification !== 'great' &&
                   currentAnalyzedMove.evalBefore.bestMoveSan && (
                     <div className="space-y-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
