@@ -215,8 +215,8 @@ export function evaluateGreatMove(ctx: GreatContext): boolean {
   const gapBefore = ctx.winProbBefore - secondWp;
   const gapAfter = ctx.winProbAfter - secondWp;
 
-  // Only move: keeps/turns a fighting position (winProbAfter >= 35%) while #2 drops >= 15%.
-  return ctx.winProbAfter >= 35 && gapBefore >= 15 && gapAfter >= 12;
+  // Only move: keeps/turns a fighting position (winProbAfter >= 25%) while #2 drops >= 15%.
+  return ctx.winProbAfter >= 25 && gapBefore >= 15 && gapAfter >= 12;
 }
 
 /**

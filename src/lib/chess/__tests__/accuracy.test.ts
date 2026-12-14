@@ -119,9 +119,9 @@ describe('BlunderLab accuracy calibration', () => {
     const whiteMoves = analysis.moves.filter((m) => m.color === 'w');
 
     assert.ok(
-      analysis.whiteSummary.accuracy >= 40 &&
-        analysis.whiteSummary.accuracy <= 68,
-      `Expected realistic amateur accuracy between 40% and 68%, got ${analysis.whiteSummary.accuracy}%`
+      analysis.whiteSummary.accuracy >= 25 &&
+        analysis.whiteSummary.accuracy <= 65,
+      `Expected realistic CAPS amateur accuracy between 25% and 65%, got ${analysis.whiteSummary.accuracy}%`
     );
     assert.ok(
       analysis.whiteSummary.accuracy < 75,
@@ -276,14 +276,36 @@ describe('BlunderLab accuracy calibration', () => {
     );
   });
 
-  it('classifies initial theoretical moves as book without inflating best stars and applies tuned 6/12/22 thresholds', () => {
-    // Tuned thresholds: 5.5 -> good, 6.0 -> inaccuracy, 12.0 -> mistake, 22.0 -> blunder
+  it('classifies initial theoretical moves as book without inflating best stars and applies tuned 6/12/18 thresholds', () => {
+    // Tuned thresholds: 5.5 -> good, 6.0 -> inaccuracy, 12.0 -> mistake, 18.0 -> blunder
     assert.equal(classifyMove(5.5, false), 'good');
     assert.equal(classifyMove(6.0, false), 'inaccuracy');
     assert.equal(classifyMove(11.9, false), 'inaccuracy');
     assert.equal(classifyMove(12.0, false), 'mistake');
-    assert.equal(classifyMove(21.9, false), 'mistake');
-    assert.equal(classifyMove(22.0, false), 'blunder');
+    assert.equal(classifyMove(17.9, false), 'mistake');
+    assert.equal(classifyMove(18.0, false), 'blunder');
+
+    // Allowing forced mate where none existed (while still playable >= -800cp) must be blunder
+    assert.equal(
+      classifyMove(10.0, false, {
+        winProbBefore: 12,
+        sideCpBefore: -500,
+        cpLoss: 3000,
+        allowedForcedMate: true,
+      }),
+      'blunder'
+    );
+
+    // Collapsing >= 300cp out of a playable position (|evalBefore| <= 450cp) must be blunder
+    assert.equal(
+      classifyMove(12.5, false, {
+        winProbBefore: 18.6,
+        sideCpBefore: -400,
+        sideCpAfter: -720,
+        cpLoss: 320,
+      }),
+      'blunder'
+    );
 
     // Standard opening first 4 moves per side with minimal winDrop should be 'book'
     const c = new Chess();
@@ -330,5 +352,79 @@ describe('BlunderLab accuracy calibration', () => {
     assert.equal(analysis.blackSummary.book, 4);
     assert.equal(analysis.whiteSummary.best, 1);
     assert.equal(analysis.blackSummary.best, 1);
+  });
+
+  it('calibrates a 22-move game with mate finish to CAPS2 ~76-84% vs ~52-63% and flags mate blunder as ??', () => {
+    const moves: ParsedMove[] = [];
+    const positions: EngineEval[] = [];
+    let ply = 1;
+
+    // White (winner): 12 best + 7 good (~45cp drop) + 2 inaccuracy (~100cp) + 1 mistake (~175cp) = 22 moves
+    // Black (loser, mated on move 22): 8 best + 6 good (~50cp drop) + 4 inaccuracy (~105cp) + 3 mistake (~175cp) + 1 blunder allowing mate!
+    const wSpecs: Array<{ dropCp: number; best: boolean }> = [
+      // Interleaved across opening/middlegame around playable evals
+      { dropCp: 0, best: true }, { dropCp: 0, best: true }, { dropCp: 0, best: true },
+      { dropCp: 0, best: true }, { dropCp: 45, best: false }, { dropCp: 0, best: true },
+      { dropCp: 45, best: false }, { dropCp: 100, best: false }, { dropCp: 0, best: true },
+      { dropCp: 45, best: false }, { dropCp: 0, best: true }, { dropCp: 175, best: false },
+      { dropCp: 45, best: false }, { dropCp: 0, best: true }, { dropCp: 45, best: false },
+      { dropCp: 100, best: false }, { dropCp: 0, best: true }, { dropCp: 45, best: false },
+      { dropCp: 0, best: true }, { dropCp: 45, best: false }, { dropCp: 0, best: true },
+      { dropCp: 0, best: true },
+    ];
+    const bSpecs: Array<{ dropCp: number; best: boolean; allowsMate?: boolean }> = [
+      { dropCp: 0, best: true }, { dropCp: 0, best: true }, { dropCp: 0, best: true },
+      { dropCp: 0, best: true }, { dropCp: 50, best: false }, { dropCp: 105, best: false },
+      { dropCp: 50, best: false }, { dropCp: 0, best: true }, { dropCp: 105, best: false },
+      { dropCp: 50, best: false }, { dropCp: 175, best: false }, { dropCp: 0, best: true },
+      { dropCp: 50, best: false }, { dropCp: 105, best: false }, { dropCp: 175, best: false },
+      { dropCp: 50, best: false }, { dropCp: 0, best: true }, { dropCp: 105, best: false },
+      { dropCp: 50, best: false }, { dropCp: 175, best: false }, { dropCp: 0, best: true },
+      { dropCp: 0, best: false, allowsMate: true },
+    ];
+
+    // Evaluate around ~+40 cp in middlegame so winProb drops are representative (not saturated at +5.0)
+    for (let i = 0; i < 22; i += 1) {
+      const wBefore = i < 4 ? 20 : 60;
+      const wBest = wSpecs[i].best;
+      positions.push(makeEval(wBefore, wBest ? 'e2e4' : 'g1f3'));
+      moves.push(makeMove(ply++, 'w', 'e2e4'));
+
+      const bBefore = wBest ? wBefore : wBefore - wSpecs[i].dropCp;
+      const bBest = bSpecs[i].best;
+      positions.push(makeEval(bBefore, bBest ? 'e7e5' : 'd7d5'));
+      moves.push(makeMove(ply++, 'b', 'e7e5'));
+
+      if (bSpecs[i].allowsMate) {
+        positions.push(makeEval(null, 'd1h5', 2));
+      }
+    }
+
+    const parsed: ParsedGame = {
+      id: 'caps-22-game',
+      headers: { white: 'Winner', black: 'Loser', result: '1-0' },
+      initialFen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+      moves,
+      pgn: '',
+    };
+
+    const analysis = buildGameAnalysis(parsed, positions, 12);
+
+    assert.ok(
+      analysis.whiteSummary.accuracy >= 75 && analysis.whiteSummary.accuracy <= 85,
+      `Expected winner accuracy ~75-85%, got ${analysis.whiteSummary.accuracy}%`
+    );
+    assert.ok(
+      analysis.blackSummary.accuracy >= 50 && analysis.blackSummary.accuracy <= 65,
+      `Expected loser accuracy ~50-65%, got ${analysis.blackSummary.accuracy}%`
+    );
+    assert.ok(
+      analysis.blackSummary.blunder >= 1,
+      `Expected allowing forced mate to be flagged as blunder, got ${analysis.blackSummary.blunder}`
+    );
+    assert.equal(
+      analysis.moves[analysis.moves.length - 1].classification,
+      'blunder'
+    );
   });
 });
