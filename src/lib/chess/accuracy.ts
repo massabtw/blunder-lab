@@ -107,7 +107,10 @@ export interface ClassifyMoveOptions {
   isBookMove?: boolean;
   winProbBefore?: number;
   cpLoss?: number;
+  sideCpBefore?: number;
+  sideCpAfter?: number;
   delayedOrLostMate?: boolean;
+  allowedForcedMate?: boolean;
 }
 
 export function classifyMove(
@@ -120,12 +123,34 @@ export function classifyMove(
 
   const wpBefore = options?.winProbBefore ?? 50;
   const cpLoss = options?.cpLoss ?? 0;
+  const sideCpBefore = options?.sideCpBefore;
+  const sideCpAfter = options?.sideCpAfter;
   const isDecided = wpBefore < 3 || wpBefore > 97;
 
-  if (isBestMove) return 'best';
-  if (!isDecided && winDrop < 1.5 && cpLoss <= 15) return 'best';
+  const allowedForcedMate =
+    Boolean(options?.allowedForcedMate) &&
+    (sideCpBefore === undefined || sideCpBefore >= -800);
+  const collapsedPlayable =
+    sideCpBefore !== undefined &&
+    sideCpAfter !== undefined &&
+    Math.abs(sideCpBefore) <= 450 &&
+    cpLoss >= 300 &&
+    sideCpAfter <= -150;
 
-  if (winDrop >= 22) return 'blunder';
+  if (isBestMove) return 'best';
+  if (
+    !isDecided &&
+    !allowedForcedMate &&
+    !collapsedPlayable &&
+    winDrop < 1.5 &&
+    cpLoss <= 15
+  ) {
+    return 'best';
+  }
+
+  if (winDrop >= 18 || allowedForcedMate || collapsedPlayable) {
+    return 'blunder';
+  }
   if (winDrop >= 12) return 'mistake';
   if (winDrop >= 6) return 'inaccuracy';
 
@@ -160,25 +185,36 @@ export function moveAccuracy(
   winDrop: number,
   options?: {
     winProbBefore?: number;
+    sideCpBefore?: number;
     cpLoss?: number;
     isBestMove?: boolean;
+    allowedForcedMate?: boolean;
   }
 ): number {
   let effectiveDrop = Math.max(0, winDrop);
 
-  // In already-decided positions (<= 1.5% or >= 98.5%), penalize hanging pieces or delaying mate
-  // instead of rewarding 100% simply because winProb stayed pinned near 0% or 100%.
+  // Penalize allowing forced mate or large centipawn losses in inclined/decided positions
+  // where winProb alone flattens out near 0% or 100%.
   if (options && !options.isBestMove) {
     const wpBefore = options.winProbBefore ?? 50;
     const cpLoss = options.cpLoss ?? 0;
+    const sideCpBefore = options.sideCpBefore ?? 0;
     const isDecided = wpBefore <= 1.5 || wpBefore >= 98.5;
-    if (isDecided && cpLoss > 100 && effectiveDrop < 2) {
+
+    if (options.allowedForcedMate && sideCpBefore >= -800) {
+      effectiveDrop = Math.max(effectiveDrop, 30);
+    }
+
+    if (cpLoss >= 150 && (isDecided || Math.abs(sideCpBefore) >= 150)) {
+      const cappedCp = Math.min(cpLoss, 600);
+      effectiveDrop = Math.max(effectiveDrop, cappedCp / 22);
+    } else if (isDecided && cpLoss > 100 && effectiveDrop < 2) {
       const cappedCp = Math.min(cpLoss, 600);
       effectiveDrop = Math.max(effectiveDrop, cappedCp / 20);
     }
   }
 
-  const raw = 103.1668 * Math.exp(-0.04354 * effectiveDrop) - 3.1669;
+  const raw = 100 * Math.exp(-0.078 * effectiveDrop);
   return clamp(raw, 0, 100);
 }
 
@@ -245,13 +281,13 @@ function computeGroupAccuracy(
   const finalHarmonicPool = harmonicPool.length > 0 ? harmonicPool : pool;
 
   const reciprocalSum = finalHarmonicPool.reduce(
-    (sum, { move }) => sum + 1 / Math.max(move.accuracy, 1),
+    (sum, { move }) => sum + 1 / Math.max(move.accuracy, 5),
     0
   );
   const harmonicMean =
     reciprocalSum > 0 ? finalHarmonicPool.length / reciprocalSum : weightedMean;
 
-  const combined = clamp((weightedMean + harmonicMean) / 2, 0, 100);
+  const combined = clamp(0.45 * weightedMean + 0.55 * harmonicMean, 0, 100);
   return Number(combined.toFixed(1));
 }
 
@@ -383,12 +419,27 @@ export function buildGameAnalysis(
       (!hasWinningMateAfter ||
         Math.abs(evalAfter.mate ?? 0) >= Math.abs(evalBefore.mate ?? 0));
 
+    const hadOpponentMateBefore =
+      evalBefore.mate !== null &&
+      ((move.color === 'w' && evalBefore.mate < 0) ||
+        (move.color === 'b' && evalBefore.mate > 0));
+    const hasOpponentMateAfter =
+      evalAfter.mate !== null &&
+      ((move.color === 'w' && evalAfter.mate < 0) ||
+        (move.color === 'b' && evalAfter.mate > 0));
+    const allowedForcedMate =
+      !hadOpponentMateBefore &&
+      hasOpponentMateAfter &&
+      !move.isCheckmate &&
+      sideCpBefore >= -800;
+
     let isBookMove = false;
     if (
       bookSequenceActive &&
       move.ply <= 8 &&
       !isForced &&
       !hadWinningMateBefore &&
+      !allowedForcedMate &&
       winDrop < 2 &&
       cpLoss <= 45
     ) {
@@ -402,13 +453,18 @@ export function buildGameAnalysis(
       isBookMove,
       winProbBefore,
       cpLoss,
+      sideCpBefore,
+      sideCpAfter,
       delayedOrLostMate,
+      allowedForcedMate,
     });
     const accuracy = Number(
       moveAccuracy(winDrop, {
         winProbBefore,
+        sideCpBefore,
         cpLoss,
         isBestMove,
+        allowedForcedMate,
       }).toFixed(1)
     );
 

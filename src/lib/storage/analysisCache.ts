@@ -4,9 +4,11 @@ const DB_NAME = 'blunderlab-db';
 const DB_VERSION = 1;
 const STORE_NAME = 'analyses';
 const MAX_CACHE_ENTRIES = 50;
+export const ANALYSIS_CACHE_VERSION = 2;
 
 export interface CachedAnalysisEntry {
   cacheKey: string;
+  cacheVersion?: number;
   pgnHash: string;
   gameId: string;
   depth: number;
@@ -56,7 +58,11 @@ export function hashPgn(pgn: string): string {
 }
 
 export function makeAnalysisCacheKey(pgn: string, depth: number): string {
-  return `${hashPgn(pgn)}:d${depth}`;
+  return `${hashPgn(pgn)}:d${depth}:v${ANALYSIS_CACHE_VERSION}`;
+}
+
+function isCurrentCacheEntry(entry: CachedAnalysisEntry | undefined | null): entry is CachedAnalysisEntry {
+  return Boolean(entry && entry.cacheVersion === ANALYSIS_CACHE_VERSION);
 }
 
 function getIndexedDbFactory(): IDBFactory | null {
@@ -137,7 +143,7 @@ export async function getCachedAnalysis(
 
       req.onsuccess = () => {
         const entry = req.result as CachedAnalysisEntry | undefined;
-        if (!entry) {
+        if (!isCurrentCacheEntry(entry)) {
           resolve(null);
           return;
         }
@@ -177,7 +183,9 @@ export async function getBestCachedAnalysisForPgn(
 
   const pgnHash = hashPgn(pgn);
   const all = await readAllEntriesFromDb(db);
-  const matches = all.filter((entry) => entry.pgnHash === pgnHash);
+  const matches = all.filter(
+    (entry) => entry.pgnHash === pgnHash && isCurrentCacheEntry(entry)
+  );
   if (matches.length === 0) {
     db.close();
     return null;
@@ -214,6 +222,7 @@ export async function saveCachedAnalysis(
 
   const entry: CachedAnalysisEntry = {
     cacheKey,
+    cacheVersion: ANALYSIS_CACHE_VERSION,
     pgnHash,
     gameId: input.parsedGame.id || input.game.id,
     depth: input.analysis.depth,
@@ -266,7 +275,7 @@ export async function listCachedAnalyses(): Promise<CachedAnalysisEntry[]> {
   if (!db) return [];
   const list = await readAllEntriesFromDb(db);
   db.close();
-  return list;
+  return list.filter((entry) => isCurrentCacheEntry(entry));
 }
 
 export async function deleteCachedAnalysis(cacheKey: string): Promise<void> {
